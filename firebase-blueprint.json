@@ -1,0 +1,225 @@
+{
+  "entities": {
+    "WizardProfile": {
+      "title": "WizardProfile",
+      "description": "Authenticated wizard's school affinity, custom spell deck, and win/loss stats.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "wizardName": {
+          "type": "string",
+          "description": "Display name shown in duels (2-24 chars)."
+        },
+        "school": {
+          "type": "string",
+          "enum": ["FIRE", "STORM", "ICE", "LIFE"],
+          "description": "Primary school of magic."
+        },
+        "deckCardIds": {
+          "type": "array",
+          "description": "Ordered list of spell card IDs in the wizard's active deck (8-20 cards)."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Total duel victories."
+        },
+        "losses": {
+          "type": "integer",
+          "description": "Total duel defeats."
+        },
+        "soloCleared": {
+          "type": "integer",
+          "description": "Number of solo boss duels defeated."
+        },
+        "xp": {
+          "type": "integer",
+          "description": "Total wizard experience points."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "wizardName",
+        "school",
+        "deckCardIds",
+        "wins",
+        "losses",
+        "soloCleared",
+        "xp",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DuelRoom": {
+      "title": "DuelRoom",
+      "description": "Shared turn-based 1v1 multiplayer duel room keyed by a 6-character uppercase code.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "description": "6-character uppercase alphanumeric invite code."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "active", "finished"],
+          "description": "Current lifecycle phase of the duel room."
+        },
+        "hostUid": {
+          "type": "string",
+          "description": "Auth UID of the room creator."
+        },
+        "hostName": {
+          "type": "string",
+          "description": "Wizard name of the host."
+        },
+        "hostSchool": {
+          "type": "string",
+          "enum": ["FIRE", "STORM", "ICE", "LIFE"],
+          "description": "Magic school of the host."
+        },
+        "hostHp": {
+          "type": "integer",
+          "description": "Current HP of host."
+        },
+        "hostMaxHp": {
+          "type": "integer",
+          "description": "Max HP of host."
+        },
+        "hostPips": {
+          "type": "integer",
+          "description": "Regular pips of host (0-7)."
+        },
+        "hostPowerPips": {
+          "type": "integer",
+          "description": "Power pips of host (0-7)."
+        },
+        "hostEffects": {
+          "type": "array",
+          "description": "Compact hanging effect tokens on host (max 12)."
+        },
+        "guestUid": {
+          "type": "string",
+          "description": "Auth UID of the joining friend, or empty while waiting."
+        },
+        "guestName": {
+          "type": "string",
+          "description": "Wizard name of the guest."
+        },
+        "guestSchool": {
+          "type": "string",
+          "enum": ["FIRE", "STORM", "ICE", "LIFE", ""],
+          "description": "Magic school of the guest, or empty while waiting."
+        },
+        "guestHp": {
+          "type": "integer",
+          "description": "Current HP of guest."
+        },
+        "guestMaxHp": {
+          "type": "integer",
+          "description": "Max HP of guest."
+        },
+        "guestPips": {
+          "type": "integer",
+          "description": "Regular pips of guest (0-7)."
+        },
+        "guestPowerPips": {
+          "type": "integer",
+          "description": "Power pips of guest (0-7)."
+        },
+        "guestEffects": {
+          "type": "array",
+          "description": "Compact hanging effect tokens on guest (max 12)."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Array of participant UIDs (1 while waiting, 2 while active)."
+        },
+        "turnUid": {
+          "type": "string",
+          "description": "UID of the player whose turn it is."
+        },
+        "round": {
+          "type": "integer",
+          "description": "Current duel round number (>= 1)."
+        },
+        "winnerUid": {
+          "type": "string",
+          "description": "UID of the duel winner, or empty until finished."
+        },
+        "lastActionText": {
+          "type": "string",
+          "description": "Human-readable description of the most recent spell/action."
+        },
+        "lastActionSchool": {
+          "type": "string",
+          "description": "School name for visual tinting of the last action banner."
+        },
+        "lastActionType": {
+          "type": "string",
+          "description": "Action kind (DAMAGE, HEAL, BUFF, FIZZLE, PASS, SYSTEM)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "roomCode",
+        "status",
+        "hostUid",
+        "hostName",
+        "hostSchool",
+        "hostHp",
+        "hostMaxHp",
+        "hostPips",
+        "hostPowerPips",
+        "hostEffects",
+        "guestUid",
+        "guestName",
+        "guestSchool",
+        "guestHp",
+        "guestMaxHp",
+        "guestPips",
+        "guestPowerPips",
+        "guestEffects",
+        "memberUids",
+        "turnUid",
+        "round",
+        "winnerUid",
+        "lastActionText",
+        "lastActionSchool",
+        "lastActionType",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/WizardProfile" },
+      "description": "Owner-isolated wizard profile, saved spell deck, and career duel stats."
+    },
+    "/duel_rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/DuelRoom" },
+      "description": "Real-time turn-based 1v1 multiplayer duel rooms keyed by 6-char room code."
+    }
+  }
+}

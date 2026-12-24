@@ -1,0 +1,6 @@
+{
+  "name": "SpellCircle",
+  "description": "Turn-based wizard duel card game with 4 arcane schools, custom decks, solo boss battles, and room-code multiplayer duels with friends.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

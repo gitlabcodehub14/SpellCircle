@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">SpellCircle</string>
+    <string name="tagline">Arcane Duel Circle</string>
+    <string name="auth_subtitle">Master the four schools, build your deck, and duel friends by room code.</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_out">Sign out</string>
+    <string name="nav_citadel">Citadel</string>
+    <string name="nav_friends">Duels</string>
+    <string name="nav_deck">Deck</string>
+    <string name="quick_solo_duel">Enter Solo Duel</string>
+    <string name="create_room">Create Room</string>
+    <string name="join_room">Join Room</string>
+    <string name="room_code_hint">Enter 6-character code</string>
+    <string name="cast_spell">Cast Spell</string>
+    <string name="discard_card">Discard</string>
+    <string name="pass_turn">Pass</string>
+    <string name="save_deck">Save Deck</string>
+    <string name="auto_fill_deck">Auto-Fill</string>
+    <string name="forfeit_duel">Leave Duel</string>
+    <string name="victory_title">Victory!</string>
+    <string name="defeat_title">Defeated</string>
+    <string name="rematch">Rematch</string>
+    <string name="return_citadel">Return to Citadel</string>
+</resources>
