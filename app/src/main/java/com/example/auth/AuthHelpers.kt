@@ -82,6 +82,11 @@ private tailrec fun Context?.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+private fun Context.defaultWebClientId(): String? {
+    val resourceId = resources.getIdentifier("default_web_client_id", "string", packageName)
+    return if (resourceId == 0) null else getString(resourceId)
+}
+
 fun attemptAutoSignIn(
     context: Context,
     credentialManager: CredentialManager,
@@ -97,9 +102,7 @@ fun attemptAutoSignIn(
         onUnauthenticated()
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = context.defaultWebClientId() ?: run {
         onUnauthenticated()
         return
     }
@@ -141,9 +144,7 @@ fun onGoogleSignInClicked(
         onAuthError("Unable to launch Google Sign-In without an Activity context.")
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = context.defaultWebClientId() ?: run {
         onAuthError("Google Sign-In configuration missing: default_web_client_id not found.")
         return
     }
