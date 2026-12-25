@@ -20,19 +20,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +50,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -62,11 +65,11 @@ import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.MistLavender
 import com.example.ui.theme.ObsidianNight
 import com.example.ui.theme.TwilightSurface
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
@@ -87,65 +90,24 @@ private fun Context.defaultWebClientId(): String? {
     return if (resourceId == 0) null else getString(resourceId)
 }
 
-fun attemptAutoSignIn(
+fun linkGoogleAccount(
     context: Context,
     credentialManager: CredentialManager,
-    onAuthSuccess: () -> Unit,
-    onUnauthenticated: () -> Unit,
+    onLinked: () -> Unit,
+    onError: (String) -> Unit,
     scope: CoroutineScope,
+    onCancelled: () -> Unit = {},
 ) {
-    if (Firebase.auth.currentUser != null) {
-        onAuthSuccess()
-        return
-    }
     val activity = context.findActivity() ?: run {
-        onUnauthenticated()
+        onError("Unable to launch Google Sign-In without an Activity context.")
         return
     }
     val clientId = context.defaultWebClientId() ?: run {
-        onUnauthenticated()
+        onError("Google Sign-In configuration missing: default_web_client_id not found.")
         return
     }
-    val googleIdOption = GetGoogleIdOption.Builder()
-        .setFilterByAuthorizedAccounts(true)
-        .setServerClientId(clientId)
-        .setAutoSelectEnabled(true)
-        .build()
-    val request = GetCredentialRequest.Builder()
-        .addCredentialOption(googleIdOption)
-        .build()
-    scope.launch {
-        try {
-            val cred = credentialManager.getCredential(activity, request).credential
-            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                onAuthSuccess()
-            } else {
-                onUnauthenticated()
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            onUnauthenticated()
-        }
-    }
-}
-
-fun onGoogleSignInClicked(
-    context: Context,
-    credentialManager: CredentialManager,
-    onAuthSuccess: () -> Unit,
-    onAuthError: (String) -> Unit,
-    scope: CoroutineScope,
-    onAuthCancelled: () -> Unit = {},
-) {
-    val activity = context.findActivity() ?: run {
-        onAuthError("Unable to launch Google Sign-In without an Activity context.")
-        return
-    }
-    val clientId = context.defaultWebClientId() ?: run {
-        onAuthError("Google Sign-In configuration missing: default_web_client_id not found.")
+    val user = Firebase.auth.currentUser ?: run {
+        onError("Sign in before connecting a Google account.")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -157,19 +119,22 @@ fun onGoogleSignInClicked(
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                onAuthSuccess()
+                user.linkWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                onLinked()
             } else {
-                onAuthError("Unexpected credential type returned.")
+                onError("Unexpected credential type returned.")
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            Log.w("Auth", "Google account linking cancelled: ${e.message}", e)
+            onCancelled()
         } catch (e: CancellationException) {
             throw e
+        } catch (e: FirebaseAuthUserCollisionException) {
+            Log.w("Auth", "Google account is already linked to another Firebase account", e)
+            onError("This Google account is already connected to a different SpellCircle account.")
         } catch (e: Exception) {
-            Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign in failed. Please try again.")
+            Log.e("Auth", "Google account linking failed", e)
+            onError(e.localizedMessage ?: "Could not connect Google. Please try again.")
         }
     }
 }
@@ -197,27 +162,12 @@ fun signOutUser(
 fun AuthScreen(
     onAuthSuccess: () -> Unit,
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var createAccount by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
-    var checkingAuto by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = {
-                checkingAuto = false
-                onAuthSuccess()
-            },
-            onUnauthenticated = {
-                checkingAuto = false
-            },
-            scope = scope,
-        )
-    }
 
     val heroPreview = if (LocalInspectionMode.current) painterResource(R.drawable.img_hero_citadel) else null
     val crestPreview = if (LocalInspectionMode.current) painterResource(R.drawable.ic_spellcircle_fg) else null
@@ -259,6 +209,7 @@ fun AuthScreen(
                 .navigationBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 28.dp)
                 .widthIn(max = 520.dp)
+                .verticalScroll(rememberScrollState())
                 .align(Alignment.BottomCenter),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Bottom,
@@ -308,7 +259,7 @@ fun AuthScreen(
                 textAlign = TextAlign.Center,
             )
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(24.dp))
 
             if (errorMessage != null) {
                 Surface(
@@ -328,28 +279,54 @@ fun AuthScreen(
                 Spacer(Modifier.height(14.dp))
             }
 
+            OutlinedTextField(
+                value = email,
+                onValueChange = { email = it },
+                label = { Text("Email") },
+                singleLine = true,
+                enabled = !isLoading,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                modifier = Modifier.fillMaxWidth().testTag("auth_email_input"),
+            )
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("Password") },
+                singleLine = true,
+                enabled = !isLoading,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth().testTag("auth_password_input"),
+            )
+            Spacer(Modifier.height(16.dp))
+
             Button(
                 onClick = {
                     errorMessage = null
                     isLoading = true
-                    onGoogleSignInClicked(
-                        context = context,
-                        credentialManager = credentialManager,
-                        onAuthSuccess = {
+                    scope.launch {
+                        try {
+                            val cleanEmail = email.trim()
+                            require(cleanEmail.isNotEmpty()) { "Enter your email address." }
+                            require(password.isNotEmpty()) { "Enter your password." }
+                            if (createAccount) {
+                                require(password.length >= 6) { "Password must be at least 6 characters." }
+                                Firebase.auth.createUserWithEmailAndPassword(cleanEmail, password).await()
+                            } else {
+                                Firebase.auth.signInWithEmailAndPassword(cleanEmail, password).await()
+                            }
                             isLoading = false
                             onAuthSuccess()
-                        },
-                        onAuthError = { msg ->
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
                             isLoading = false
-                            errorMessage = msg
-                        },
-                        scope = scope,
-                        onAuthCancelled = {
-                            isLoading = false
-                        },
-                    )
+                            errorMessage = e.localizedMessage ?: "Unable to authenticate. Please try again."
+                        }
+                    }
                 },
-                enabled = !isLoading && !checkingAuto,
+                enabled = !isLoading,
                 shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = BurnishedGold,
@@ -358,9 +335,9 @@ fun AuthScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp)
-                    .testTag("google_sign_in_button"),
+                    .testTag(if (createAccount) "create_account_button" else "email_sign_in_button"),
             ) {
-                if (isLoading || checkingAuto) {
+                if (isLoading) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(22.dp),
                         color = MaterialTheme.colorScheme.onPrimary,
@@ -368,21 +345,28 @@ fun AuthScreen(
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        text = if (checkingAuto) "Checking spellbook..." else "Entering Citadel...",
+                        text = if (createAccount) "Creating account..." else "Signing in...",
                         style = MaterialTheme.typography.labelLarge,
                     )
                 } else {
-                    Icon(
-                        imageVector = Icons.Filled.AutoAwesome,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(Modifier.width(10.dp))
                     Text(
-                        text = stringResource(R.string.sign_in_google),
+                        text = if (createAccount) "Create account" else "Sign in",
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }
+            }
+
+            TextButton(
+                onClick = {
+                    createAccount = !createAccount
+                    errorMessage = null
+                },
+                enabled = !isLoading,
+            ) {
+                Text(
+                    if (createAccount) "Already have an account? Sign in"
+                    else "New here? Create an account",
+                )
             }
 
             Spacer(Modifier.height(18.dp))
