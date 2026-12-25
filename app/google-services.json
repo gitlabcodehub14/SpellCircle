@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "887696177377",
+    "project_id": "spellcircle",
+    "storage_bucket": "spellcircle.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:887696177377:android:15d6babdfbc1cded9d9fa0",
+        "android_client_info": {
+          "package_name": "com.aistudio.spellcircle.qvrkzm"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAVOvyx9T3LDQiimyr7QopeCrkSBMnrp5E"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
