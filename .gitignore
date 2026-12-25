@@ -15,3 +15,4 @@
 .env
 .android-preview/
 *-debug.log
+local.properties
