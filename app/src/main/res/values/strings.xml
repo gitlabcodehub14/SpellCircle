@@ -7,6 +7,8 @@
     <string name="nav_citadel">Citadel</string>
     <string name="nav_friends">Duels</string>
     <string name="nav_deck">Deck</string>
+    <string name="firebase_setup_required_title">Firebase setup required</string>
+    <string name="firebase_setup_required_message">This build is missing app/google-services.json for com.aistudio.spellcircle.qvrkzm. Add a valid Firebase configuration file and rebuild to enable sign-in and gameplay.</string>
     <string name="quick_solo_duel">Enter Solo Duel</string>
     <string name="create_room">Create Room</string>
     <string name="join_room">Join Room</string>
