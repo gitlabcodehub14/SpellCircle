@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -55,7 +54,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -72,7 +70,6 @@ import com.example.ui.components.HangingEffectsRow
 import com.example.ui.components.HpBarMeter
 import com.example.ui.components.PipRow
 import com.example.ui.components.SchoolBadge
-import com.example.ui.components.SchoolEmblemCircle
 import com.example.ui.components.SpellCardTile
 import com.example.ui.theme.ArcaneOutline
 import com.example.ui.theme.BurnishedGold
@@ -295,18 +292,11 @@ fun DuelArenaScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (state.opponentPortraitRes != null) {
-                                AsyncDrawableImage(
-                                    resId = state.opponentPortraitRes,
-                                    contentDescription = state.opponent.name,
-                                    modifier = Modifier
-                                        .size(56.dp)
-                                        .clip(CircleShape)
-                                        .border(2.dp, state.opponent.school.primaryColor, CircleShape),
-                                )
-                            } else {
-                                SchoolEmblemCircle(school = state.opponent.school, size = 56.dp)
-                            }
+                            DuelCombatantPortrait(
+                                portraitRes = state.opponentPortraitRes,
+                                school = state.opponent.school,
+                                contentDescription = state.opponent.name,
+                            )
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(
@@ -338,33 +328,12 @@ fun DuelArenaScreen(
                 Spacer(Modifier.weight(1f))
 
                 // 2. Center Animated Spell Callout Banner
-                AnimatedContent(
-                    targetState = state.lastBannerText,
-                    label = "combat_banner",
+                SpellImpactBanner(
+                    text = state.lastBannerText,
+                    actionType = state.lastBannerType,
+                    schoolColor = state.lastBannerSchool.primaryColor,
                     modifier = Modifier.padding(horizontal = 18.dp),
-                ) { text ->
-                    val bannerColor = when (state.lastBannerType) {
-                        "DAMAGE" -> DamageRed
-                        "HEAL" -> HealGreen
-                        "FIZZLE" -> FizzleAmber
-                        "BUFF" -> BurnishedGold
-                        else -> state.lastBannerSchool.primaryColor
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = ObsidianNight.copy(alpha = 0.88f),
-                        border = BorderStroke(1.5.dp, bannerColor.copy(alpha = 0.75f)),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = text,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = StarlightWhite,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        )
-                    }
-                }
+                )
 
                 AnimatedVisibility(visible = showLog) {
                     Surface(
@@ -416,13 +385,23 @@ fun DuelArenaScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Row(
+                                modifier = Modifier.weight(1f),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                DuelCombatantPortrait(
+                                    portraitRes = null,
+                                    school = state.player.school,
+                                    contentDescription = state.player.name,
+                                    portraitSize = 38.dp,
+                                )
                                 Text(
                                     text = state.player.name,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = StarlightWhite,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
                                 SchoolBadge(school = state.player.school, compact = true)
                             }
