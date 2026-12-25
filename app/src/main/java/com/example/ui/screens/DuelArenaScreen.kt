@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.game.SpellEngine
+import com.example.ui.components.AsyncDrawableImage
 import com.example.ui.components.HangingEffectsRow
 import com.example.ui.components.HpBarMeter
 import com.example.ui.components.PipRow
