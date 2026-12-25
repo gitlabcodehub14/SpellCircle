@@ -26,10 +26,12 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -75,9 +77,15 @@ fun CitadelHomeScreen(
     onGoToDeck: () -> Unit,
     onUpdateIdentity: (String, School) -> Unit,
     onSignOut: () -> Unit,
+    accountEmail: String?,
+    isGoogleLinked: Boolean,
+    isLinkingGoogle: Boolean,
+    googleLinkMessage: String?,
+    onConnectGoogle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showEditDialog by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier
@@ -136,6 +144,16 @@ fun CitadelHomeScreen(
                             Icon(
                                 imageVector = Icons.Filled.Edit,
                                 contentDescription = "Edit wizard name and school",
+                                tint = MistLavender,
+                            )
+                        }
+                        IconButton(
+                            onClick = { showSettingsDialog = true },
+                            modifier = Modifier.testTag("settings_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Settings,
+                                contentDescription = "Account settings",
                                 tint = MistLavender,
                             )
                         }
@@ -331,6 +349,92 @@ fun CitadelHomeScreen(
             },
         )
     }
+
+    if (showSettingsDialog) {
+        AccountSettingsDialog(
+            accountEmail = accountEmail,
+            isGoogleLinked = isGoogleLinked,
+            isLinkingGoogle = isLinkingGoogle,
+            message = googleLinkMessage,
+            onConnectGoogle = onConnectGoogle,
+            onDismiss = { showSettingsDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun AccountSettingsDialog(
+    accountEmail: String?,
+    isGoogleLinked: Boolean,
+    isLinkingGoogle: Boolean,
+    message: String?,
+    onConnectGoogle: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ElevatedPlum,
+        title = {
+            Text(
+                text = "Account settings",
+                style = MaterialTheme.typography.headlineSmall,
+                color = StarlightWhite,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = accountEmail ?: "Signed in",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MistLavender,
+                )
+                Text(
+                    text = if (isGoogleLinked) {
+                        "Google account connected"
+                    } else {
+                        "Connect Google to this account for easier sign-in."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StarlightWhite,
+                )
+                if (message != null) {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (!isGoogleLinked) {
+                Button(
+                    onClick = onConnectGoogle,
+                    enabled = !isLinkingGoogle,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BurnishedGold,
+                        contentColor = ObsidianNight,
+                    ),
+                    modifier = Modifier.testTag("connect_google_button"),
+                ) {
+                    if (isLinkingGoogle) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = ObsidianNight,
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(if (isLinkingGoogle) "Connecting..." else "Connect Google")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        },
+    )
 }
 
 @Composable
