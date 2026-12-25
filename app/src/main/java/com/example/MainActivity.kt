@@ -6,8 +6,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,6 +51,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -72,6 +75,7 @@ import com.example.viewmodel.ActiveDuelMode
 import com.example.viewmodel.MainViewModel
 import com.example.viewmodel.UiState
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -81,11 +85,42 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val firebaseConfigured = FirebaseApp.initializeApp(applicationContext) != null
         setContent {
             SpellCircleTheme {
-                SpellCircleApp()
+                if (firebaseConfigured) {
+                    SpellCircleApp()
+                } else {
+                    FirebaseSetupRequiredScreen()
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun FirebaseSetupRequiredScreen() {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianNight)
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = stringResource(R.string.firebase_setup_required_title),
+            style = MaterialTheme.typography.headlineSmall,
+            color = BurnishedGold,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = stringResource(R.string.firebase_setup_required_message),
+            modifier = Modifier.padding(top = 12.dp),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MistLavender,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
