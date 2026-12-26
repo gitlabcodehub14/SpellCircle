@@ -3,7 +3,9 @@ package com.example
 import com.example.game.School
 import com.example.game.SpellCatalog
 import com.example.game.SpellSchool
+import com.example.game.SoloEncounterCatalog
 import com.example.game.WizardProfile
+import com.example.ui.screens.floatingCombatResultText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -42,10 +44,35 @@ class SpellProgressionTest {
     }
 
     @Test
+    fun `combat result text formats damage and healing values`() {
+        assertEquals("-340", floatingCombatResultText("Cinder cast Volcanic Eruption -> 340 DMG!", "DAMAGE"))
+        assertEquals("+390", floatingCombatResultText("Wizard cast Unicorn's Grace (+390 HP)", "HEAL"))
+        assertEquals(null, floatingCombatResultText("Wizard gained a shield", "BUFF"))
+        assertEquals(null, floatingCombatResultText("Cinder cast Volcanic Eruption", "DAMAGE"))
+    }
+
+    @Test
     fun `profile level progresses every 150 xp`() {
         assertEquals(1, WizardProfile(xp = 149L).level)
         assertEquals(2, WizardProfile(xp = 150L).level)
         assertEquals(3, WizardProfile(xp = 300L).level)
+    }
+
+    @Test
+    fun `solo gauntlet unlocks larger monster groups at progression levels`() {
+        val encounters = SoloEncounterCatalog.encounters
+        assertEquals(listOf(1, 2, 3, 4), encounters.map { it.enemies.size })
+        assertEquals(listOf(1, 3, 6, 9), encounters.map { it.requiredLevel })
+        encounters.forEach { encounter ->
+            assertEquals(encounter.enemies.size, encounter.enemies.map { it.id }.toSet().size)
+            assertTrue(encounter.enemies.all { enemy ->
+                enemy.maxHp > 0 &&
+                    enemy.deckIds.isNotEmpty() &&
+                    enemy.deckIds.all { SpellCatalog.findById(it) != null }
+            })
+            assertTrue(SoloEncounterCatalog.isUnlocked(encounter, encounter.requiredLevel))
+            assertFalse(SoloEncounterCatalog.isUnlocked(encounter, encounter.requiredLevel - 1))
+        }
     }
 
     @Test
