@@ -18,78 +18,112 @@ import com.example.ui.theme.UniversalContainer
 
 enum class School(
     val displayName: String,
+    val shortName: String,
     val archetype: String,
+    val traitLabel: String,
     val baseHp: Int,
     val baseAccuracy: Int,
     val powerPipChance: Int,
+    val bonusCritChance: Int,
     val primaryColor: Color,
     val glowColor: Color,
     val containerColor: Color,
 ) {
-    FIRE(
-        displayName = "Fire",
-        archetype = "Damage & Burn",
-        baseHp = 480,
-        baseAccuracy = 75,
-        powerPipChance = 40,
+    PYROMANCY(
+        displayName = "Pyromancy",
+        shortName = "Pyro",
+        archetype = "Ignite & Burn",
+        traitLabel = "Burns & triggers Melt / Overload",
+        baseHp = 580,
+        baseAccuracy = 85,
+        powerPipChance = 45,
+        bonusCritChance = 5,
         primaryColor = FirePrimary,
         glowColor = FireGlow,
         containerColor = FireContainer,
     ),
-    STORM(
-        displayName = "Storm",
-        archetype = "High Burst",
-        baseHp = 420,
-        baseAccuracy = 70,
-        powerPipChance = 45,
-        primaryColor = StormPrimary,
-        glowColor = StormGlow,
-        containerColor = StormContainer,
-    ),
-    ICE(
-        displayName = "Ice",
-        archetype = "Shields & Tank",
-        baseHp = 580,
-        baseAccuracy = 80,
-        powerPipChance = 35,
+    CRYOMANCY(
+        displayName = "Cryomancy",
+        shortName = "Cryo",
+        archetype = "Chill & Frost Ward",
+        traitLabel = "Chills, shields & triggers Shatter",
+        baseHp = 680,
+        baseAccuracy = 90,
+        powerPipChance = 40,
+        bonusCritChance = 0,
         primaryColor = IcePrimary,
         glowColor = IceGlow,
         containerColor = IceContainer,
     ),
-    LIFE(
-        displayName = "Life",
-        archetype = "Heals & Sustain",
-        baseHp = 520,
-        baseAccuracy = 90,
-        powerPipChance = 35,
+    ELECTROMANCY(
+        displayName = "Electromancy",
+        shortName = "Electro",
+        archetype = "Shock & High Burst",
+        traitLabel = "Crits hard & triggers Superconduct",
+        baseHp = 540,
+        baseAccuracy = 82,
+        powerPipChance = 50,
+        bonusCritChance = 15,
+        primaryColor = StormPrimary,
+        glowColor = StormGlow,
+        containerColor = StormContainer,
+    ),
+    CHRONOMANCY(
+        displayName = "Chronomancy",
+        shortName = "Chrono",
+        archetype = "Haste & Rewind",
+        traitLabel = "Heals, banks pips & triggers Time Echo",
+        baseHp = 620,
+        baseAccuracy = 94,
+        powerPipChance = 45,
+        bonusCritChance = 5,
         primaryColor = LifePrimary,
         glowColor = LifeGlow,
         containerColor = LifeContainer,
     );
 
+    fun toSpellSchool(): SpellSchool = when (this) {
+        PYROMANCY -> SpellSchool.PYROMANCY
+        CRYOMANCY -> SpellSchool.CRYOMANCY
+        ELECTROMANCY -> SpellSchool.ELECTROMANCY
+        CHRONOMANCY -> SpellSchool.CHRONOMANCY
+    }
+
     companion object {
-        fun fromName(raw: String?): School =
-            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: FIRE
+        fun fromName(raw: String?): School = when (raw?.uppercase()) {
+            "PYROMANCY", "FIRE" -> PYROMANCY
+            "CRYOMANCY", "ICE" -> CRYOMANCY
+            "ELECTROMANCY", "STORM" -> ELECTROMANCY
+            "CHRONOMANCY", "LIFE" -> CHRONOMANCY
+            else -> PYROMANCY
+        }
     }
 }
 
 enum class SpellSchool(
     val displayName: String,
+    val shortName: String,
     val primaryColor: Color,
     val glowColor: Color,
     val containerColor: Color,
 ) {
-    FIRE("Fire", FirePrimary, FireGlow, FireContainer),
-    STORM("Storm", StormPrimary, StormGlow, StormContainer),
-    ICE("Ice", IcePrimary, IceGlow, IceContainer),
-    LIFE("Life", LifePrimary, LifeGlow, LifeContainer),
-    UNIVERSAL("Arcane", UniversalAccent, UniversalAccent, UniversalContainer);
+    PYROMANCY("Pyromancy", "Pyro", FirePrimary, FireGlow, FireContainer),
+    CRYOMANCY("Cryomancy", "Cryo", IcePrimary, IceGlow, IceContainer),
+    ELECTROMANCY("Electromancy", "Electro", StormPrimary, StormGlow, StormContainer),
+    CHRONOMANCY("Chronomancy", "Chrono", LifePrimary, LifeGlow, LifeContainer),
+    UNIVERSAL("Arcane", "Arcane", UniversalAccent, UniversalAccent, UniversalContainer);
 
     fun matches(wizardSchool: School): Boolean =
         this == UNIVERSAL || name == wizardSchool.name
 
     companion object {
-        fun fromName(raw: String?): SpellSchool =
-            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: UNIVERSAL
+        fun fromName(raw: String?): SpellSchool = when (raw?.uppercase()) {
+            "PYROMANCY", "FIRE" -> PYROMANCY
+            "CRYOMANCY", "ICE" -> CRYOMANCY
+            "ELECTROMANCY", "STORM" -> ELECTROMANCY
+            "CHRONOMANCY", "LIFE" -> CHRONOMANCY
+            "UNIVERSAL", "ARCANE" -> UNIVERSAL
+            else -> UNIVERSAL
+        }
     }
 }

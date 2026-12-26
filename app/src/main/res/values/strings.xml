@@ -5,6 +5,8 @@
     <string name="sign_in_google">Sign in with Google</string>
     <string name="sign_out">Sign out</string>
     <string name="nav_citadel">Citadel</string>
+    <string name="nav_campaign">Campaign</string>
+    <string name="nav_quests">Quests</string>
     <string name="nav_friends">Duels</string>
     <string name="nav_deck">Deck</string>
     <string name="firebase_setup_required_title">Firebase setup required</string>

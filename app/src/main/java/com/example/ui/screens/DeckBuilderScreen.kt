@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,9 +25,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.TipsAndUpdates
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -36,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,18 +51,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.game.CardPerk
+import com.example.game.CardUpgrade
 import com.example.game.SpellCard
 import com.example.game.SpellCatalog
 import com.example.game.SpellSchool
 import com.example.game.WizardProfile
+import com.example.ui.components.ShardBalancePill
 import com.example.ui.components.spellSchoolIcon
 import com.example.ui.theme.ArcaneOutline
 import com.example.ui.theme.BurnishedGold
+import com.example.ui.theme.ElevatedPlum
 import com.example.ui.theme.HealGreen
 import com.example.ui.theme.MistLavender
 import com.example.ui.theme.ObsidianNight
@@ -68,19 +79,28 @@ fun DeckBuilderScreen(
     profile: WizardProfile,
     isBusy: Boolean,
     onSaveDeck: (List<String>) -> Unit,
+    onUpgradeCard: (String) -> Unit,
+    onCraftPerk: (String, CardPerk) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var draftIds by remember(profile.deckCardIds) { mutableStateOf(profile.deckCardIds) }
     var filterSchool by remember { mutableStateOf<SpellSchool?>(null) }
+    var aoeOnly by remember { mutableStateOf(false) }
+    var showReactionGuide by remember { mutableStateOf(false) }
+    var forgeSpellId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(profile.userId) {
         draftIds = profile.deckCardIds
     }
 
+    val upgradesMap = profile.parsedUpgrades
     val countById = remember(draftIds) { draftIds.groupingBy { it }.eachCount() }
-    val filteredSpells = remember(filterSchool) {
-        if (filterSchool == null) SpellCatalog.allSpells
-        else SpellCatalog.allSpells.filter { it.school == filterSchool }
+    val filteredSpells = remember(filterSchool, aoeOnly, upgradesMap) {
+        SpellCatalog.allSpells
+            .filter { card ->
+                (filterSchool == null || card.school == filterSchool) && (!aoeOnly || card.isAoe)
+            }
+            .map { CardUpgrade.applyTo(it, upgradesMap[it.id]) }
     }
     val isValidSize = draftIds.size in SpellCatalog.MIN_DECK_SIZE..SpellCatalog.MAX_DECK_SIZE
     val hasChanges = draftIds != profile.deckCardIds
@@ -107,29 +127,32 @@ fun DeckBuilderScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Spell Deck",
+                            text = "Deck & Forge",
                             style = MaterialTheme.typography.displayMedium,
                             color = BurnishedGold,
                         )
                         Text(
-                            text = "${profile.parsedSchool.displayName} • ${profile.parsedSchool.powerPipChance}% Power Pip",
+                            text = "${profile.parsedSchool.displayName} • ${profile.parsedSchool.powerPipChance}% Power Pip • +${profile.parsedSchool.bonusCritChance}% Crit",
                             style = MaterialTheme.typography.bodySmall,
                             color = MistLavender,
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isValidSize) TwilightSurface else MaterialTheme.colorScheme.errorContainer,
-                        border = BorderStroke(1.dp, if (isValidSize) BurnishedGold else MaterialTheme.colorScheme.error),
-                    ) {
-                        Text(
-                            text = "${draftIds.size} / ${SpellCatalog.MAX_DECK_SIZE}",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = if (isValidSize) BurnishedGold else MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        ShardBalancePill(shards = profile.shards)
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isValidSize) TwilightSurface else MaterialTheme.colorScheme.errorContainer,
+                            border = BorderStroke(1.dp, if (isValidSize) BurnishedGold else MaterialTheme.colorScheme.error),
+                        ) {
+                            Text(
+                                text = "${draftIds.size} / ${SpellCatalog.MAX_DECK_SIZE}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isValidSize) BurnishedGold else MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                            )
+                        }
                     }
                 }
 
@@ -179,7 +202,50 @@ fun DeckBuilderScreen(
                     }
                 }
 
-                // School Filter Row
+                // Compact Reactions Guide Toggle
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = TwilightSurface,
+                    border = BorderStroke(1.dp, ArcaneOutline.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showReactionGuide = !showReactionGuide }
+                        .testTag("toggle_reactions_guide"),
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.TipsAndUpdates,
+                                contentDescription = null,
+                                tint = BurnishedGold,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = if (showReactionGuide) "Hide Elemental Reactions" else "Elemental Reactions & Forge Tip",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = BurnishedGold,
+                            )
+                        }
+                        AnimatedVisibility(visible = showReactionGuide) {
+                            Column(
+                                modifier = Modifier.padding(top = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text("Tap the sparkle icon on any card to upgrade its rank or forge a perk!", style = MaterialTheme.typography.bodySmall, color = HealGreen)
+                                Text("Pyro + Chilled → MELT (×1.45 DMG)", style = MaterialTheme.typography.bodySmall, color = StarlightWhite)
+                                Text("Cryo + Burning → SHATTER (×1.40, strips shield)", style = MaterialTheme.typography.bodySmall, color = StarlightWhite)
+                                Text("Electro + Chilled → SUPERCONDUCT (×1.50, pierce)", style = MaterialTheme.typography.bodySmall, color = StarlightWhite)
+                                Text("Pyro + Charged → OVERLOAD (+65 DMG, +45 splash)", style = MaterialTheme.typography.bodySmall, color = StarlightWhite)
+                                Text("Chrono + Any Prime → TIME ECHO (+60 DMG, +1 Pip)", style = MaterialTheme.typography.bodySmall, color = StarlightWhite)
+                            }
+                        }
+                    }
+                }
+
+                // School & AOE Filter Row
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -188,13 +254,22 @@ fun DeckBuilderScreen(
                 ) {
                     SchoolFilterChip(
                         label = "All",
-                        selected = filterSchool == null,
+                        selected = filterSchool == null && !aoeOnly,
                         accent = BurnishedGold,
-                        onClick = { filterSchool = null },
+                        onClick = {
+                            filterSchool = null
+                            aoeOnly = false
+                        },
+                    )
+                    SchoolFilterChip(
+                        label = "AOE",
+                        selected = aoeOnly,
+                        accent = BurnishedGold,
+                        onClick = { aoeOnly = !aoeOnly },
                     )
                     SpellSchool.entries.forEach { school ->
                         SchoolFilterChip(
-                            label = school.displayName,
+                            label = school.shortName,
                             selected = filterSchool == school,
                             accent = school.primaryColor,
                             onClick = { filterSchool = if (filterSchool == school) null else school },
@@ -215,6 +290,7 @@ fun DeckBuilderScreen(
                         copies = copies,
                         canAdd = copies < SpellCatalog.MAX_COPIES_PER_CARD && draftIds.size < SpellCatalog.MAX_DECK_SIZE,
                         canRemove = copies > 0,
+                        onOpenForge = { forgeSpellId = spell.id },
                         onAdd = { draftIds = draftIds + spell.id },
                         onRemove = {
                             val idx = draftIds.indexOfLast { it == spell.id }
@@ -225,13 +301,26 @@ fun DeckBuilderScreen(
             }
         }
     }
+
+    val activeForgeBase = forgeSpellId?.let { SpellCatalog.findById(it) }
+    if (activeForgeBase != null) {
+        CardForgeDialog(
+            baseSpell = activeForgeBase,
+            upgrade = upgradesMap[activeForgeBase.id] ?: CardUpgrade(activeForgeBase.id),
+            shards = profile.shards,
+            isBusy = isBusy,
+            onUpgradeRank = { onUpgradeCard(activeForgeBase.id) },
+            onCraftPerk = { perk -> onCraftPerk(activeForgeBase.id, perk) },
+            onDismiss = { forgeSpellId = null },
+        )
+    }
 }
 
 @Composable
 private fun SchoolFilterChip(
     label: String,
     selected: Boolean,
-    accent: androidx.compose.ui.graphics.Color,
+    accent: Color,
     onClick: () -> Unit,
 ) {
     Surface(
@@ -261,6 +350,7 @@ private fun DeckSpellRow(
     copies: Int,
     canAdd: Boolean,
     canRemove: Boolean,
+    onOpenForge: () -> Unit,
     onAdd: () -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -268,21 +358,24 @@ private fun DeckSpellRow(
         shape = RoundedCornerShape(16.dp),
         color = TwilightSurface,
         border = BorderStroke(
-            width = if (copies > 0) 1.5.dp else 1.dp,
-            color = if (copies > 0) spell.school.primaryColor.copy(alpha = 0.65f) else ArcaneOutline.copy(alpha = 0.6f),
+            width = if (spell.upgradeRank > 0 || copies > 0) 1.5.dp else 1.dp,
+            color = when {
+                spell.upgradeRank >= 2 -> BurnishedGold.copy(alpha = 0.85f)
+                copies > 0 -> spell.school.primaryColor.copy(alpha = 0.65f)
+                else -> ArcaneOutline.copy(alpha = 0.6f)
+            },
         ),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                .padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Pip & School Icon
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(42.dp)
                     .clip(CircleShape)
                     .background(spell.school.containerColor),
                 contentAlignment = Alignment.Center,
@@ -291,42 +384,86 @@ private fun DeckSpellRow(
                     imageVector = spellSchoolIcon(spell.school),
                     contentDescription = spell.school.displayName,
                     tint = spell.school.glowColor,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(21.dp),
                 )
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Text(
                         text = spell.name,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
                         color = StarlightWhite,
+                        maxLines = 1,
                     )
+                    if (spell.upgradeRank > 0) {
+                        Text(
+                            text = spell.rankStars,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = BurnishedGold,
+                        )
+                    }
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(5.dp),
                         color = BurnishedGold.copy(alpha = 0.2f),
                     ) {
                         Text(
-                            text = "${spell.pipCost} Pip",
+                            text = "${spell.pipCost}p",
                             style = MaterialTheme.typography.labelSmall,
                             color = BurnishedGold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                         )
                     }
+                    if (spell.isAoe) {
+                        Surface(
+                            shape = RoundedCornerShape(5.dp),
+                            color = BurnishedGold,
+                        ) {
+                            Text(
+                                text = "AOE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ObsidianNight,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
                 }
-                Text(
-                    text = "${spell.statSummary()} • ${spell.accuracy}% acc",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (spell.accuracy >= 85) HealGreen else spell.school.glowColor,
-                )
-                Text(
-                    text = spell.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MistLavender,
-                    maxLines = 1,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        text = "${spell.statSummary()} • ${spell.accuracy}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (spell.accuracy >= 85) HealGreen else spell.school.glowColor,
+                    )
+                    if (spell.perk != CardPerk.NONE) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = HealGreen.copy(alpha = 0.2f),
+                        ) {
+                            Text(
+                                text = spell.perk.shortBadge,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = HealGreen,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            IconButton(
+                onClick = onOpenForge,
+                modifier = Modifier.testTag("forge_${spell.id}"),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.AutoAwesome,
+                    contentDescription = "Upgrade or forge perk for ${spell.name}",
+                    tint = BurnishedGold,
                 )
             }
             IconButton(
@@ -342,7 +479,7 @@ private fun DeckSpellRow(
             }
             Text(
                 text = "$copies",
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = if (copies > 0) BurnishedGold else MistLavender,
             )
@@ -359,4 +496,158 @@ private fun DeckSpellRow(
             }
         }
     }
+}
+
+@Composable
+private fun CardForgeDialog(
+    baseSpell: SpellCard,
+    upgrade: CardUpgrade,
+    shards: Long,
+    isBusy: Boolean,
+    onUpgradeRank: () -> Unit,
+    onCraftPerk: (CardPerk) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val currentSpell = CardUpgrade.applyTo(baseSpell, upgrade)
+    val nextRankCost = upgrade.nextUpgradeCost()
+    val nextSpellPreview = if (upgrade.rank < CardUpgrade.MAX_RANK) {
+        CardUpgrade.applyTo(baseSpell, upgrade.copy(rank = upgrade.rank + 1))
+    } else null
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ElevatedPlum,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${baseSpell.name} ${upgrade.rankStars()}",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = StarlightWhite,
+                    )
+                    Text(
+                        text = "Card Forge • Applies to all copies",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MistLavender,
+                    )
+                }
+                ShardBalancePill(shards = shards)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Rank Upgrade Panel
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = TwilightSurface,
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "Power Rank (${upgrade.rank} / ${CardUpgrade.MAX_RANK})",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = BurnishedGold,
+                        )
+                        Text(
+                            text = "Now: ${currentSpell.statSummary()} • ${currentSpell.accuracy}% acc",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = StarlightWhite,
+                        )
+                        if (nextSpellPreview != null && nextRankCost != null) {
+                            Text(
+                                text = "Next: ${nextSpellPreview.statSummary()} • ${nextSpellPreview.accuracy}% acc",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = HealGreen,
+                            )
+                            Button(
+                                onClick = onUpgradeRank,
+                                enabled = !isBusy && shards >= nextRankCost,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = BurnishedGold,
+                                    contentColor = ObsidianNight,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("confirm_rank_upgrade_button"),
+                            ) {
+                                Icon(Icons.Filled.Diamond, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Upgrade to Rank ${upgrade.rank + 1} ($nextRankCost)")
+                            }
+                        } else {
+                            Text(
+                                text = "Maximum Rank Reached!",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = HealGreen,
+                            )
+                        }
+                    }
+                }
+
+                // Perk Crafting Grid
+                Text(
+                    text = "Forge Perk (60 Shards)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = StarlightWhite,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CardPerk.craftable.forEach { perk ->
+                        val equipped = upgrade.perk == perk
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (equipped) HealGreen.copy(alpha = 0.2f) else TwilightSurface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (equipped) HealGreen else ArcaneOutline,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !equipped && !isBusy && shards >= perk.craftCost) {
+                                    onCraftPerk(perk)
+                                }
+                                .testTag("craft_perk_${perk.name.lowercase()}"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${perk.displayName} [${perk.shortBadge}]",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (equipped) HealGreen else StarlightWhite,
+                                    )
+                                    Text(
+                                        text = perk.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MistLavender,
+                                    )
+                                }
+                                Text(
+                                    text = if (equipped) "Active" else "${perk.craftCost}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (equipped) HealGreen else if (shards >= perk.craftCost) BurnishedGold else MistLavender,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done", color = BurnishedGold)
+            }
+        },
+    )
 }

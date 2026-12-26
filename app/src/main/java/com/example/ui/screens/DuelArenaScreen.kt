@@ -32,9 +32,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.HourglassTop
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.AlertDialog
@@ -55,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -62,10 +65,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.game.CombatantState
 import com.example.game.SpellEngine
 import com.example.ui.components.AsyncDrawableImage
 import com.example.ui.components.HangingEffectsRow
@@ -90,10 +95,11 @@ import com.example.viewmodel.DuelUiState
 fun DuelArenaScreen(
     state: DuelUiState,
     onSelectCard: (Int) -> Unit,
+    onSelectTarget: (Int) -> Unit,
     onCastSelected: () -> Unit,
     onDiscardSelected: () -> Unit,
     onPassTurn: () -> Unit,
-    onRematchSolo: (String) -> Unit,
+    onStartCampaignStage: (String) -> Unit,
     onLeaveDuel: () -> Unit,
     onShowMessage: (String) -> Unit,
 ) {
@@ -141,7 +147,6 @@ fun DuelArenaScreen(
                 .widthIn(max = 760.dp)
                 .align(Alignment.TopCenter),
         ) {
-            // Top Arena HUD Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -171,8 +176,10 @@ fun DuelArenaScreen(
                     Text(
                         text = buildString {
                             append("ROUND ${state.round}")
-                            if (state.mode is ActiveDuelMode.Online) {
-                                append(" • ${state.mode.roomCode}")
+                            when (state.mode) {
+                                is ActiveDuelMode.Campaign -> append(" • STAGE ${state.mode.stage.romanNumeral}")
+                                is ActiveDuelMode.Online -> append(" • ${state.mode.roomCode}")
+                                ActiveDuelMode.None -> Unit
                             }
                         },
                         style = MaterialTheme.typography.labelLarge,
@@ -194,7 +201,6 @@ fun DuelArenaScreen(
             }
 
             if (state.status == "waiting" && state.mode is ActiveDuelMode.Online) {
-                // Waiting for friend to join room code
                 Spacer(Modifier.weight(1f))
                 Surface(
                     shape = RoundedCornerShape(26.dp),
@@ -280,70 +286,53 @@ fun DuelArenaScreen(
                 }
                 Spacer(Modifier.weight(1f))
             } else {
-                // Active Duel Layout
-                // 1. Opponent Card
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = TwilightSurface.copy(alpha = 0.88f),
-                    border = BorderStroke(1.5.dp, state.opponent.school.primaryColor.copy(alpha = 0.65f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                val isAoeSelected = state.isAoeSelected
+                if (state.enemies.size == 1) {
+                    SingleOpponentCard(
+                        enemy = state.enemies.first(),
+                        isAoeTarget = isAoeSelected && state.enemies.first().isAlive,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp),
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (state.opponentPortraitRes != null) {
-                                AsyncDrawableImage(
-                                    resId = state.opponentPortraitRes,
-                                    contentDescription = state.opponent.name,
-                                    modifier = Modifier
-                                        .size(56.dp)
-                                        .clip(CircleShape)
-                                        .border(2.dp, state.opponent.school.primaryColor, CircleShape),
-                                )
-                            } else {
-                                SchoolEmblemCircle(school = state.opponent.school, size = 56.dp)
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Text(
-                                        text = state.opponent.name,
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = StarlightWhite,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    SchoolBadge(school = state.opponent.school, compact = true)
-                                }
-                                Spacer(Modifier.height(4.dp))
-                                HpBarMeter(
-                                    hp = state.opponent.hp,
-                                    maxHp = state.opponent.maxHp,
-                                    accentColor = state.opponent.school.primaryColor,
-                                )
-                            }
+                        state.enemies.forEachIndexed { idx, enemy ->
+                            val isSelected = idx == state.selectedTargetIndex && enemy.isAlive
+                            CompactEnemyTargetCard(
+                                enemy = enemy,
+                                isSelected = isSelected,
+                                isAoeTarget = isAoeSelected && enemy.isAlive,
+                                onClick = { onSelectTarget(idx) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("enemy_target_$idx"),
+                            )
                         }
-                        PipRow(regularPips = state.opponent.regularPips, powerPips = state.opponent.powerPips)
-                        HangingEffectsRow(effects = state.opponent.effects)
+                    }
+                    val activeTarget = state.enemies.getOrNull(state.selectedTargetIndex)
+                    if (activeTarget != null && activeTarget.effects.isNotEmpty() && activeTarget.isAlive) {
+                        Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
+                            HangingEffectsRow(effects = activeTarget.effects)
+                        }
                     }
                 }
 
                 Spacer(Modifier.weight(1f))
 
-                // 2. Center Animated Spell Callout Banner
                 AnimatedContent(
                     targetState = state.lastBannerText,
                     label = "combat_banner",
                     modifier = Modifier.padding(horizontal = 18.dp),
                 ) { text ->
+                    val isReaction = state.lastBannerType == "REACTION"
                     val bannerColor = when (state.lastBannerType) {
+                        "REACTION" -> BurnishedGold
                         "DAMAGE" -> DamageRed
                         "HEAL" -> HealGreen
                         "FIZZLE" -> FizzleAmber
@@ -352,17 +341,29 @@ fun DuelArenaScreen(
                     }
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = ObsidianNight.copy(alpha = 0.88f),
-                        border = BorderStroke(1.5.dp, bannerColor.copy(alpha = 0.75f)),
+                        color = if (isReaction) BurnishedGold.copy(alpha = 0.22f) else ObsidianNight.copy(alpha = 0.88f),
+                        border = BorderStroke(if (isReaction) 2.dp else 1.5.dp, bannerColor.copy(alpha = 0.85f)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(
-                            text = text,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = StarlightWhite,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        )
+                        Column(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            if (isReaction) {
+                                Text(
+                                    text = "ELEMENTAL REACTION!",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = BurnishedGold,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            Text(
+                                text = text,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = StarlightWhite,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
                     }
                 }
 
@@ -379,11 +380,11 @@ fun DuelArenaScreen(
                             modifier = Modifier.padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            state.turnLog.take(5).forEach { entry ->
+                            state.turnLog.take(6).forEach { entry ->
                                 Text(
                                     text = "R${entry.round}: ${entry.text}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MistLavender,
+                                    color = if (entry.actionType == "REACTION") BurnishedGold else MistLavender,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -394,7 +395,6 @@ fun DuelArenaScreen(
 
                 Spacer(Modifier.weight(1f))
 
-                // 3. Player Status Strip
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = TwilightSurface.copy(alpha = 0.92f),
@@ -447,7 +447,7 @@ fun DuelArenaScreen(
                                         text = when {
                                             state.isResolving -> "Resolving..."
                                             state.isPlayerTurn -> "YOUR TURN"
-                                            else -> "Opponent Turn"
+                                            else -> "Enemy Turn"
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (state.isPlayerTurn) BurnishedGold else MistLavender,
@@ -479,13 +479,12 @@ fun DuelArenaScreen(
 
                 Spacer(Modifier.height(10.dp))
 
-                // 4. Interactive Hand Fan
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    itemsIndexed(state.hand, key = { idx, card -> "${idx}_${card.id}" }) { index, card ->
+                    itemsIndexed(state.hand, key = { idx, card -> "${idx}_${card.id}_${card.upgradeRank}" }) { index, card ->
                         val affordable = SpellEngine.canAfford(
                             wizardSchool = state.player.school,
                             regularPips = state.player.regularPips,
@@ -504,7 +503,6 @@ fun DuelArenaScreen(
 
                 Spacer(Modifier.height(10.dp))
 
-                // 5. Action Bar: Cast / Discard / Pass
                 val selectedCard = state.selectedCardIndex?.let { state.hand.getOrNull(it) }
                 val canCastSelected = selectedCard != null &&
                     state.isPlayerTurn &&
@@ -533,7 +531,7 @@ fun DuelArenaScreen(
                     ) {
                         Icon(Icons.Filled.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.pass_turn))
+                        Text("+1 Pip")
                     }
 
                     OutlinedButton(
@@ -545,7 +543,7 @@ fun DuelArenaScreen(
                             .height(50.dp)
                             .testTag("discard_card_button"),
                     ) {
-                        Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.DeleteOutline, contentDescription = "Discard selected card", modifier = Modifier.size(18.dp))
                     }
 
                     Button(
@@ -564,7 +562,11 @@ fun DuelArenaScreen(
                         Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = selectedCard?.let { "Cast ${it.name}" } ?: stringResource(R.string.cast_spell),
+                            text = when {
+                                selectedCard == null -> stringResource(R.string.cast_spell)
+                                selectedCard.isAoe -> "Cast ${selectedCard.name} (ALL)"
+                                else -> "Cast ${selectedCard.name}"
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -573,9 +575,9 @@ fun DuelArenaScreen(
             }
         }
 
-        // Victory / Defeat Overlay
         if (state.status == "victory" || state.status == "defeat") {
             val won = state.status == "victory"
+            val nextId = state.nextStageId
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -595,7 +597,7 @@ fun DuelArenaScreen(
                     Column(
                         modifier = Modifier.padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Filled.EmojiEvents,
@@ -614,21 +616,42 @@ fun DuelArenaScreen(
                             color = StarlightWhite,
                             textAlign = TextAlign.Center,
                         )
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = ObsidianNight,
-                        ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(shape = RoundedCornerShape(12.dp), color = ObsidianNight) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(Icons.Filled.Diamond, contentDescription = null, tint = BurnishedGold, modifier = Modifier.size(15.dp))
+                                    Text(
+                                        text = "+${state.shardReward} Shards",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = BurnishedGold,
+                                    )
+                                }
+                            }
+                            Surface(shape = RoundedCornerShape(12.dp), color = ObsidianNight) {
+                                Text(
+                                    text = "+${state.xpReward} XP",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = HealGreen,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                )
+                            }
+                        }
+                        if (state.comboSummary.isNotBlank()) {
                             Text(
-                                text = "+${state.xpReward} XP • ${state.round} Rounds",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = HealGreen,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                text = state.comboSummary,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MistLavender,
+                                textAlign = TextAlign.Center,
                             )
                         }
                         Spacer(Modifier.height(4.dp))
-                        if (state.mode is ActiveDuelMode.Solo) {
+                        if (won && nextId != null) {
                             Button(
-                                onClick = { onRematchSolo(state.mode.boss.id) },
+                                onClick = { onStartCampaignStage(nextId) },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = BurnishedGold,
                                     contentColor = ObsidianNight,
@@ -636,9 +659,22 @@ fun DuelArenaScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(50.dp)
+                                    .testTag("next_stage_button"),
+                            ) {
+                                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Next Stage")
+                            }
+                        }
+                        if (state.mode is ActiveDuelMode.Campaign) {
+                            OutlinedButton(
+                                onClick = { onStartCampaignStage(state.mode.stage.id) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
                                     .testTag("rematch_button"),
                             ) {
-                                Text(stringResource(R.string.rematch))
+                                Text(stringResource(R.string.rematch), color = BurnishedGold)
                             }
                         }
                         OutlinedButton(
@@ -661,12 +697,7 @@ fun DuelArenaScreen(
             onDismissRequest = { showLeaveConfirm = false },
             containerColor = TwilightSurface,
             title = { Text("Leave Duel?", color = StarlightWhite) },
-            text = {
-                Text(
-                    text = "Leaving an active duel forfeits the match.",
-                    color = MistLavender,
-                )
-            },
+            text = { Text("Leaving an active duel forfeits the match.", color = MistLavender) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -687,5 +718,170 @@ fun DuelArenaScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun SingleOpponentCard(
+    enemy: CombatantState,
+    isAoeTarget: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = TwilightSurface.copy(alpha = 0.88f),
+        border = BorderStroke(
+            width = if (isAoeTarget) 2.5.dp else 1.5.dp,
+            color = if (isAoeTarget) BurnishedGold else enemy.school.primaryColor.copy(alpha = 0.65f),
+        ),
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (enemy.portraitRes != null) {
+                    AsyncDrawableImage(
+                        resId = enemy.portraitRes,
+                        contentDescription = enemy.name,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .border(2.dp, enemy.school.primaryColor, CircleShape),
+                    )
+                } else {
+                    SchoolEmblemCircle(school = enemy.school, size = 56.dp)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = enemy.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = StarlightWhite,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        SchoolBadge(school = enemy.school, compact = true)
+                        if (isAoeTarget) {
+                            Surface(shape = RoundedCornerShape(6.dp), color = BurnishedGold) {
+                                Text(
+                                    text = "ALL",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ObsidianNight,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    HpBarMeter(hp = enemy.hp, maxHp = enemy.maxHp, accentColor = enemy.school.primaryColor)
+                }
+            }
+            PipRow(regularPips = enemy.regularPips, powerPips = enemy.powerPips)
+            HangingEffectsRow(effects = enemy.effects)
+        }
+    }
+}
+
+@Composable
+private fun CompactEnemyTargetCard(
+    enemy: CombatantState,
+    isSelected: Boolean,
+    isAoeTarget: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val borderColor = when {
+        !enemy.isAlive -> ArcaneOutline.copy(alpha = 0.35f)
+        isAoeTarget || isSelected -> BurnishedGold
+        else -> enemy.school.primaryColor.copy(alpha = 0.55f)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = TwilightSurface.copy(alpha = if (enemy.isAlive) 0.9f else 0.45f),
+        border = BorderStroke(if (isSelected || isAoeTarget) 2.5.dp else 1.dp, borderColor),
+        modifier = modifier
+            .alpha(if (enemy.isAlive) 1f else 0.5f)
+            .clickable(enabled = enemy.isAlive, onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier.padding(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Box(modifier = Modifier.size(44.dp)) {
+                if (enemy.portraitRes != null) {
+                    AsyncDrawableImage(
+                        resId = enemy.portraitRes,
+                        contentDescription = enemy.name,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .border(1.5.dp, enemy.school.primaryColor, CircleShape),
+                    )
+                } else {
+                    SchoolEmblemCircle(school = enemy.school, size = 44.dp)
+                }
+                if (!enemy.isAlive) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = DamageRed,
+                        modifier = Modifier.align(Alignment.Center),
+                    ) {
+                        Text(
+                            text = "KO",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = StarlightWhite,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        )
+                    }
+                } else if (isAoeTarget || isSelected) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = BurnishedGold,
+                        modifier = Modifier.align(Alignment.TopEnd),
+                    ) {
+                        Text(
+                            text = if (isAoeTarget) "ALL" else "AIM",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ObsidianNight,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = enemy.name,
+                style = MaterialTheme.typography.labelMedium,
+                color = StarlightWhite,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            HpBarMeter(
+                hp = enemy.hp,
+                maxHp = enemy.maxHp,
+                accentColor = enemy.school.primaryColor,
+                barHeight = 8.dp,
+            )
+
+            Text(
+                text = if (enemy.isAlive) "${enemy.regularPips}+${enemy.powerPips}★ • ${enemy.school.shortName}" else "Defeated",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (enemy.isAlive) MistLavender else DamageRed,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }

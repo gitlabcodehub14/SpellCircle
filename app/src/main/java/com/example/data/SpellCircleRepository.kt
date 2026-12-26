@@ -2,8 +2,14 @@ package com.example.data
 
 import android.content.Context
 import com.example.R
+import com.example.game.AchievementDef
+import com.example.game.CardPerk
+import com.example.game.CardUpgrade
 import com.example.game.CombatantState
+import com.example.game.CounterKeys
+import com.example.game.DailyQuestDef
 import com.example.game.DuelRoom
+import com.example.game.DuelStatsDelta
 import com.example.game.HangingEffect
 import com.example.game.School
 import com.example.game.SpellCatalog
@@ -80,12 +86,19 @@ class SpellCircleRepository(
                 val payload = mapOf(
                     "userId" to uid,
                     "wizardName" to cleanName,
-                    "school" to School.FIRE.name,
-                    "deckCardIds" to SpellCatalog.defaultDeckFor(School.FIRE),
+                    "school" to School.PYROMANCY.name,
+                    "deckCardIds" to SpellCatalog.defaultDeckFor(School.PYROMANCY),
                     "wins" to 0L,
                     "losses" to 0L,
                     "soloCleared" to 0L,
                     "xp" to 0L,
+                    "shards" to 80L,
+                    "cardUpgrades" to emptyList<String>(),
+                    "dailyDate" to CounterKeys.todayUtc(),
+                    "dailyCounters" to emptyList<String>(),
+                    "claimedDailyIds" to emptyList<String>(),
+                    "careerCounters" to emptyList<String>(),
+                    "claimedAchievementIds" to emptyList<String>(),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
@@ -150,27 +163,188 @@ class SpellCircleRepository(
         }
     }
 
-    suspend fun recordDuelResult(
+    suspend fun recordDuelOutcomeAndProgress(
         userId: String,
+        profile: WizardProfile,
         won: Boolean,
-        solo: Boolean,
+        campaignStageNumber: Int?, // null for online PvP
         xpEarned: Long,
+        shardsEarned: Long,
+        comboDelta: DuelStatsDelta,
     ): Result<Unit> {
         val path = "users/$userId"
         return try {
             val uid = requireUserId()
             check(uid == userId) { "Signed-in user changed." }
+            val today = CounterKeys.todayUtc()
+            val deltaMap = comboDelta.toMap()
+
+            val nextDailyMap = CounterKeys.mergeAdd(profile.parsedDailyCounters(today), deltaMap)
+            val nextClaimedDaily = profile.parsedClaimedDailyIds(today).toList()
+            val nextCareerMap = CounterKeys.mergeAdd(profile.parsedCareerCounters, deltaMap)
+
             val updates = mutableMapOf<String, Any>(
                 "xp" to FieldValue.increment(xpEarned.coerceAtLeast(0L)),
+                "shards" to (profile.shards + shardsEarned.coerceAtLeast(0L)).coerceAtMost(1000000L),
+                "dailyDate" to today,
+                "dailyCounters" to CounterKeys.encode(nextDailyMap),
+                "claimedDailyIds" to nextClaimedDaily,
+                "careerCounters" to CounterKeys.encode(nextCareerMap),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
             if (won) {
                 updates["wins"] = FieldValue.increment(1L)
-                if (solo) updates["soloCleared"] = FieldValue.increment(1L)
+                if (campaignStageNumber != null) {
+                    val newCleared = maxOf(profile.soloCleared, campaignStageNumber.toLong())
+                    if (newCleared > profile.soloCleared) {
+                        updates["soloCleared"] = newCleared
+                    }
+                }
             } else {
                 updates["losses"] = FieldValue.increment(1L)
             }
             db.collection("users").document(userId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun upgradeCardRank(
+        userId: String,
+        profile: WizardProfile,
+        cardId: String,
+    ): Result<Int> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user changed." }
+            val map = profile.parsedUpgrades.toMutableMap()
+            val current = map[cardId] ?: CardUpgrade(cardId = cardId)
+            val cost = current.nextUpgradeCost()
+                ?: return Result.failure(IllegalStateException("Card is already at max rank!"))
+            if (profile.shards < cost) {
+                return Result.failure(IllegalStateException("Need $cost Astral Shards to upgrade."))
+            }
+            val updated = current.copy(rank = current.rank + 1)
+            map[cardId] = updated
+            val nextCareer = CounterKeys.mergeAdd(profile.parsedCareerCounters, mapOf(CounterKeys.UPGRADES to 1))
+            db.collection("users").document(userId).update(
+                mapOf(
+                    "shards" to (profile.shards - cost).coerceAtLeast(0L),
+                    "cardUpgrades" to CardUpgrade.encodeMap(map),
+                    "careerCounters" to CounterKeys.encode(nextCareer),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(updated.rank)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun craftCardPerk(
+        userId: String,
+        profile: WizardProfile,
+        cardId: String,
+        perk: CardPerk,
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user changed." }
+            require(perk != CardPerk.NONE) { "Select a perk to forge." }
+            val map = profile.parsedUpgrades.toMutableMap()
+            val current = map[cardId] ?: CardUpgrade(cardId = cardId)
+            if (current.perk == perk) {
+                return Result.failure(IllegalStateException("Perk is already equipped on this card."))
+            }
+            val cost = perk.craftCost
+            if (profile.shards < cost) {
+                return Result.failure(IllegalStateException("Need $cost Astral Shards to forge ${perk.displayName}."))
+            }
+            map[cardId] = current.copy(perk = perk)
+            val nextCareer = CounterKeys.mergeAdd(profile.parsedCareerCounters, mapOf(CounterKeys.UPGRADES to 1))
+            db.collection("users").document(userId).update(
+                mapOf(
+                    "shards" to (profile.shards - cost).coerceAtLeast(0L),
+                    "cardUpgrades" to CardUpgrade.encodeMap(map),
+                    "careerCounters" to CounterKeys.encode(nextCareer),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun claimDailyQuest(
+        userId: String,
+        profile: WizardProfile,
+        quest: DailyQuestDef,
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user changed." }
+            val today = CounterKeys.todayUtc()
+            val claimed = profile.parsedClaimedDailyIds(today)
+            if (quest.id in claimed) {
+                return Result.failure(IllegalStateException("Quest already claimed today."))
+            }
+            val progress = profile.parsedDailyCounters(today)[quest.counterKey] ?: 0
+            if (progress < quest.target) {
+                return Result.failure(IllegalStateException("Complete the quest goal first."))
+            }
+            db.collection("users").document(userId).update(
+                mapOf(
+                    "dailyDate" to today,
+                    "claimedDailyIds" to (claimed + quest.id).toList(),
+                    "shards" to (profile.shards + quest.shardReward).coerceAtMost(1000000L),
+                    "xp" to FieldValue.increment(quest.xpReward.toLong()),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun claimAchievement(
+        userId: String,
+        profile: WizardProfile,
+        achievement: AchievementDef,
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user changed." }
+            val claimed = profile.claimedAchievementIds.toSet()
+            if (achievement.id in claimed) {
+                return Result.failure(IllegalStateException("Achievement already claimed."))
+            }
+            db.collection("users").document(userId).update(
+                mapOf(
+                    "claimedAchievementIds" to (claimed + achievement.id).toList(),
+                    "shards" to (profile.shards + achievement.shardReward).coerceAtMost(1000000L),
+                    "xp" to FieldValue.increment(achievement.xpReward.toLong()),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -246,16 +420,16 @@ class SpellCircleRepository(
                 "hostSchool" to school.name,
                 "hostHp" to school.baseHp.toLong(),
                 "hostMaxHp" to school.baseHp.toLong(),
-                "hostPips" to 1L,
-                "hostPowerPips" to 0L,
+                "hostPips" to 2L,
+                "hostPowerPips" to 1L,
                 "hostEffects" to emptyList<String>(),
                 "guestUid" to "",
                 "guestName" to "",
                 "guestSchool" to "",
                 "guestHp" to 0L,
                 "guestMaxHp" to 0L,
-                "guestPips" to 1L,
-                "guestPowerPips" to 0L,
+                "guestPips" to 2L,
+                "guestPowerPips" to 1L,
                 "guestEffects" to emptyList<String>(),
                 "memberUids" to listOf(uid),
                 "turnUid" to uid,

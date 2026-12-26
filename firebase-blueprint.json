@@ -15,8 +15,8 @@
         },
         "school": {
           "type": "string",
-          "enum": ["FIRE", "STORM", "ICE", "LIFE"],
-          "description": "Primary school of magic."
+          "enum": ["PYROMANCY", "CRYOMANCY", "ELECTROMANCY", "CHRONOMANCY", "FIRE", "STORM", "ICE", "LIFE"],
+          "description": "Primary arcane school (retains legacy names for backward compatibility)."
         },
         "deckCardIds": {
           "type": "array",
@@ -37,6 +37,34 @@
         "xp": {
           "type": "integer",
           "description": "Total wizard experience points."
+        },
+        "shards": {
+          "type": "integer",
+          "description": "Astral Shards victory currency spent on card upgrades and perks (0-1000000)."
+        },
+        "cardUpgrades": {
+          "type": "array",
+          "description": "Compact card upgrade tokens formatted as cardId:rank:PERK (max 40)."
+        },
+        "dailyDate": {
+          "type": "string",
+          "description": "Current UTC date string (yyyy-MM-dd) for daily quest rollover."
+        },
+        "dailyCounters": {
+          "type": "array",
+          "description": "Compact daily quest progress tokens formatted as key:count (max 24)."
+        },
+        "claimedDailyIds": {
+          "type": "array",
+          "description": "IDs of daily quests claimed on dailyDate (max 16)."
+        },
+        "careerCounters": {
+          "type": "array",
+          "description": "Compact lifetime achievement progress tokens formatted as key:count (max 24)."
+        },
+        "claimedAchievementIds": {
+          "type": "array",
+          "description": "IDs of permanent achievements already claimed (max 32)."
         },
         "createdAt": {
           "type": "string",
@@ -86,8 +114,8 @@
         },
         "hostSchool": {
           "type": "string",
-          "enum": ["FIRE", "STORM", "ICE", "LIFE"],
-          "description": "Magic school of the host."
+          "enum": ["PYROMANCY", "CRYOMANCY", "ELECTROMANCY", "CHRONOMANCY", "FIRE", "STORM", "ICE", "LIFE"],
+          "description": "Arcane school of the host."
         },
         "hostHp": {
           "type": "integer",
@@ -119,8 +147,8 @@
         },
         "guestSchool": {
           "type": "string",
-          "enum": ["FIRE", "STORM", "ICE", "LIFE", ""],
-          "description": "Magic school of the guest, or empty while waiting."
+          "enum": ["PYROMANCY", "CRYOMANCY", "ELECTROMANCY", "CHRONOMANCY", "FIRE", "STORM", "ICE", "LIFE", ""],
+          "description": "Arcane school of the guest, or empty while waiting."
         },
         "guestHp": {
           "type": "integer",
@@ -168,7 +196,7 @@
         },
         "lastActionType": {
           "type": "string",
-          "description": "Action kind (DAMAGE, HEAL, BUFF, FIZZLE, PASS, SYSTEM)."
+          "description": "Action kind (DAMAGE, HEAL, BUFF, REACTION, FIZZLE, PASS, SYSTEM)."
         },
         "createdAt": {
           "type": "string",

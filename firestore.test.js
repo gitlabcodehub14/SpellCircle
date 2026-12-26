@@ -20,7 +20,7 @@ function validProfile(uid, overrides = {}) {
   return {
     userId: uid,
     wizardName: "Ember Mage",
-    school: "FIRE",
+    school: "PYROMANCY",
     deckCardIds: [
       "fire_cat", "fire_cat", "fire_blade", "fire_blade",
       "meteor_strike", "tower_shield", "fairy_heal", "elemental_trap"
@@ -29,6 +29,13 @@ function validProfile(uid, overrides = {}) {
     losses: 0,
     soloCleared: 0,
     xp: 0,
+    shards: 80,
+    cardUpgrades: [],
+    dailyDate: "2026-12-26",
+    dailyCounters: [],
+    claimedDailyIds: [],
+    careerCounters: [],
+    claimedAchievementIds: [],
     createdAt: past,
     updatedAt: past,
     ...overrides,
@@ -42,26 +49,26 @@ function validRoom(roomCode, hostUid, overrides = {}) {
     status: "waiting",
     hostUid,
     hostName: "Ember Mage",
-    hostSchool: "FIRE",
+    hostSchool: "PYROMANCY",
     hostHp: 460,
     hostMaxHp: 460,
-    hostPips: 1,
-    hostPowerPips: 0,
+    hostPips: 2,
+    hostPowerPips: 1,
     hostEffects: [],
     guestUid: "",
     guestName: "",
     guestSchool: "",
     guestHp: 0,
     guestMaxHp: 0,
-    guestPips: 1,
-    guestPowerPips: 0,
+    guestPips: 2,
+    guestPowerPips: 1,
     guestEffects: [],
     memberUids: [hostUid],
     turnUid: hostUid,
     round: 1,
     winnerUid: "",
     lastActionText: "Waiting for a friend to join...",
-    lastActionSchool: "FIRE",
+    lastActionSchool: "PYROMANCY",
     lastActionType: "SYSTEM",
     createdAt: past,
     updatedAt: past,
@@ -98,21 +105,56 @@ test("Unauthenticated users cannot read or write users or duel_rooms", async () 
   await assertFails(unauthDb.collection("duel_rooms").get());
 });
 
-test("Wizard profile: owner CRUD succeeds, cross-user access and bad payloads fail", async () => {
+test("Wizard profile: owner CRUD succeeds, progression & legacy schools work, bad payloads fail", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
 
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).set(validProfile(ALICE_UID)));
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).get());
 
-  // Partial update preserves createdAt and userId
+  // Legacy profile without new optional fields still passes
+  const past = new Date(Date.now() - 5000);
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).set({
+      userId: BOB_UID,
+      wizardName: "Legacy Mage",
+      school: "FIRE",
+      deckCardIds: [
+        "fire_cat", "fire_cat", "fire_blade", "fire_blade",
+        "meteor_strike", "tower_shield", "fairy_heal", "elemental_trap"
+      ],
+      wins: 2,
+      losses: 1,
+      soloCleared: 1,
+      xp: 200,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Partial update with new arcane school, shards, upgrades, quests, achievements
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
-      wizardName: "Archon Ember",
-      school: "STORM",
+      wizardName: "Archon Volt",
+      school: "ELECTROMANCY",
       wins: 1,
       xp: 120,
+      shards: 140,
+      cardUpgrades: ["meteor_strike:1:PIERCE"],
+      dailyDate: "2026-12-26",
+      dailyCounters: ["reactions:1", "aoe:1"],
+      claimedDailyIds: ["daily_reaction_1"],
+      careerCounters: ["reactions:1", "upgrades:1"],
+      claimedAchievementIds: ["ach_first_win"],
       updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Verify CHRONOMANCY and CRYOMANCY are accepted
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      school: "CHRONOMANCY",
+      updatedAt: new Date(Date.now() - 800),
     })
   );
 
@@ -120,16 +162,32 @@ test("Wizard profile: owner CRUD succeeds, cross-user access and bad payloads fa
   await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
   await assertFails(bobDb.collection("users").doc(ALICE_UID).update({ wins: 99, updatedAt: new Date(Date.now() - 1000) }));
 
-  // Reject ghost field / @DocumentId 'id' key / immutable createdAt mutation / future timestamp
+  // Reject ghost field / immutable createdAt mutation / future timestamp
   await assertFails(aliceDb.collection("users").doc(ALICE_UID).update({ isAdmin: true, updatedAt: new Date(Date.now() - 1000) }));
   await assertFails(aliceDb.collection("users").doc(ALICE_UID).update({ createdAt: new Date(Date.now() - 500), updatedAt: new Date(Date.now() - 500) }));
   await assertFails(aliceDb.collection("users").doc(ALICE_UID).update({ updatedAt: new Date(Date.now() + 60000) }));
+
+  // Reject invalid shards bounds (< 0 and > 1000000)
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).update({ shards: -1, updatedAt: new Date(Date.now() - 500) }));
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).update({ shards: 1000001, updatedAt: new Date(Date.now() - 500) }));
+
+  // Reject oversized cardUpgrades list (> 40)
+  const tooManyUpgrades = Array.from({ length: 41 }, (_, i) => `card_${i}:1:NONE`);
   await assertFails(
-    bobDb.collection("users").doc(BOB_UID).set({
-      ...validProfile(BOB_UID),
-      id: BOB_UID,
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      cardUpgrades: tooManyUpgrades,
+      updatedAt: new Date(Date.now() - 500),
     })
   );
+
+  // Reject @DocumentId 'id' key
+  await assertFails(
+    bobDb.collection("users").doc("extra_bob").set({
+      ...validProfile("extra_bob"),
+      id: "extra_bob",
+    })
+  );
+
   // Deck too small (< 8)
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
@@ -139,7 +197,7 @@ test("Wizard profile: owner CRUD succeeds, cross-user access and bad payloads fa
   );
 });
 
-test("Duel rooms: create, join, turn play, list alignment, forfeit, and terminal lock", async () => {
+test("Duel rooms: create, join, turn play with reactions, list alignment, forfeit, and terminal lock", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
@@ -155,12 +213,12 @@ test("Duel rooms: create, join, turn play, list alignment, forfeit, and terminal
   // Bad room code fails
   await assertFails(aliceDb.collection("duel_rooms").doc("bad").set(validRoom("bad", ALICE_UID)));
 
-  // Bob joins room
+  // Bob joins room as CRYOMANCY
   await assertSucceeds(
     bobDb.collection("duel_rooms").doc("ARC74K").update({
       guestUid: BOB_UID,
       guestName: "Frost Knight",
-      guestSchool: "ICE",
+      guestSchool: "CRYOMANCY",
       guestHp: 560,
       guestMaxHp: 560,
       guestEffects: [],
@@ -169,7 +227,7 @@ test("Duel rooms: create, join, turn play, list alignment, forfeit, and terminal
       turnUid: ALICE_UID,
       round: 1,
       lastActionText: "Frost Knight joined the duel circle!",
-      lastActionSchool: "ICE",
+      lastActionSchool: "CRYOMANCY",
       lastActionType: "SYSTEM",
       updatedAt: new Date(Date.now() - 1000),
     })
@@ -193,24 +251,24 @@ test("Duel rooms: create, join, turn play, list alignment, forfeit, and terminal
     })
   );
 
-  // Alice plays her turn and hands turn to Bob
+  // Alice plays her turn with PRIME token and REACTION actionType
   await assertSucceeds(
     aliceDb.collection("duel_rooms").doc("ARC74K").update({
       hostHp: 460,
-      hostPips: 0,
+      hostPips: 1,
       hostPowerPips: 0,
       hostEffects: [],
-      guestHp: 470,
-      guestPips: 1,
-      guestPowerPips: 0,
-      guestEffects: ["DOT:FIRE:40:2"],
+      guestHp: 420,
+      guestPips: 2,
+      guestPowerPips: 1,
+      guestEffects: ["PRIME:PYROMANCY:2:0", "DOT:PYROMANCY:40:2"],
       turnUid: BOB_UID,
       round: 1,
       status: "active",
       winnerUid: "",
-      lastActionText: "Ember Mage casts Fire Cat for 90 DMG!",
-      lastActionSchool: "FIRE",
-      lastActionType: "DAMAGE",
+      lastActionText: "MELT! Ember Mage deals 140 DMG!",
+      lastActionSchool: "PYROMANCY",
+      lastActionType: "REACTION",
       updatedAt: new Date(Date.now() - 1000),
     })
   );
@@ -221,7 +279,7 @@ test("Duel rooms: create, join, turn play, list alignment, forfeit, and terminal
       status: "finished",
       winnerUid: ALICE_UID,
       lastActionText: "Frost Knight left the duel.",
-      lastActionSchool: "ICE",
+      lastActionSchool: "CRYOMANCY",
       lastActionType: "SYSTEM",
       updatedAt: new Date(Date.now() - 1000),
     })

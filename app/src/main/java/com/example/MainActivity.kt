@@ -16,12 +16,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Castle
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Style
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Castle
+import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Style
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -62,10 +68,12 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.AuthScreen
 import com.example.auth.signOutUser
 import com.example.data.SpellCircleRepository
+import com.example.ui.screens.CampaignScreen
 import com.example.ui.screens.CitadelHomeScreen
 import com.example.ui.screens.DeckBuilderScreen
 import com.example.ui.screens.DuelArenaScreen
 import com.example.ui.screens.FriendsLobbyScreen
+import com.example.ui.screens.QuestsScreen
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.MistLavender
 import com.example.ui.theme.ObsidianNight
@@ -131,6 +139,8 @@ private enum class MainTab(
     val testTag: String,
 ) {
     CITADEL(R.string.nav_citadel, Icons.Filled.Castle, Icons.Outlined.Castle, "nav_citadel"),
+    CAMPAIGN(R.string.nav_campaign, Icons.Filled.AutoStories, Icons.Outlined.AutoStories, "nav_campaign"),
+    QUESTS(R.string.nav_quests, Icons.Filled.EmojiEvents, Icons.Outlined.EmojiEvents, "nav_quests"),
     FRIENDS(R.string.nav_friends, Icons.Filled.Groups, Icons.Outlined.Groups, "nav_friends"),
     DECK(R.string.nav_deck, Icons.Filled.Style, Icons.Outlined.Style, "nav_deck"),
 }
@@ -208,13 +218,13 @@ private fun AuthenticatedSpellCircle(
             DuelArenaScreen(
                 state = duelState,
                 onSelectCard = viewModel::selectCard,
+                onSelectTarget = viewModel::selectTarget,
                 onCastSelected = viewModel::castSelectedSpell,
                 onDiscardSelected = viewModel::discardSelectedCard,
                 onPassTurn = viewModel::passTurn,
-                onRematchSolo = viewModel::startSoloDuel,
+                onStartCampaignStage = viewModel::startCampaignStage,
                 onLeaveDuel = viewModel::forfeitOrCloseActiveDuel,
                 onShowMessage = { msg ->
-                    // Show transient feedback via snackbar host in arena overlay
                     scope.launchSnackbar(snackbarHostState, msg)
                 },
             )
@@ -234,6 +244,7 @@ private fun AuthenticatedSpellCircle(
             .background(ObsidianNight),
     ) {
         val useRail = maxWidth >= 600.dp
+        val unclaimedCount = (profileState as? UiState.Success)?.data?.unclaimedRewardCount() ?: 0
 
         Scaffold(
             containerColor = ObsidianNight,
@@ -248,12 +259,22 @@ private fun AuthenticatedSpellCircle(
                                 selected = selected,
                                 onClick = { selectedTab = tab },
                                 icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = stringResource(tab.labelRes),
-                                    )
+                                    BadgedBox(
+                                        badge = {
+                                            if (tab == MainTab.QUESTS && unclaimedCount > 0) {
+                                                Badge(containerColor = BurnishedGold, contentColor = ObsidianNight) {
+                                                    Text(unclaimedCount.toString())
+                                                }
+                                            }
+                                        },
+                                    ) {
+                                        Icon(
+                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = stringResource(tab.labelRes),
+                                        )
+                                    }
                                 },
-                                label = { Text(stringResource(tab.labelRes)) },
+                                label = { Text(stringResource(tab.labelRes), maxLines = 1) },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = ObsidianNight,
                                     selectedTextColor = BurnishedGold,
@@ -281,10 +302,20 @@ private fun AuthenticatedSpellCircle(
                                 selected = selected,
                                 onClick = { selectedTab = tab },
                                 icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = stringResource(tab.labelRes),
-                                    )
+                                    BadgedBox(
+                                        badge = {
+                                            if (tab == MainTab.QUESTS && unclaimedCount > 0) {
+                                                Badge(containerColor = BurnishedGold, contentColor = ObsidianNight) {
+                                                    Text(unclaimedCount.toString())
+                                                }
+                                            }
+                                        },
+                                    ) {
+                                        Icon(
+                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = stringResource(tab.labelRes),
+                                        )
+                                    }
                                 },
                                 label = { Text(stringResource(tab.labelRes)) },
                                 colors = NavigationRailItemDefaults.colors(
@@ -332,11 +363,23 @@ private fun AuthenticatedSpellCircle(
                             when (selectedTab) {
                                 MainTab.CITADEL -> CitadelHomeScreen(
                                     profile = profile,
-                                    onStartSoloDuel = viewModel::startSoloDuel,
+                                    onStartCampaignStage = viewModel::startCampaignStage,
+                                    onGoToCampaign = { selectedTab = MainTab.CAMPAIGN },
+                                    onGoToQuests = { selectedTab = MainTab.QUESTS },
                                     onGoToFriends = { selectedTab = MainTab.FRIENDS },
                                     onGoToDeck = { selectedTab = MainTab.DECK },
                                     onUpdateIdentity = viewModel::updateWizardIdentity,
                                     onSignOut = { signOutUser(credentialManager, scope) },
+                                )
+                                MainTab.CAMPAIGN -> CampaignScreen(
+                                    profile = profile,
+                                    onStartStage = viewModel::startCampaignStage,
+                                )
+                                MainTab.QUESTS -> QuestsScreen(
+                                    profile = profile,
+                                    isBusy = busy,
+                                    onClaimDaily = viewModel::claimDailyQuest,
+                                    onClaimAchievement = viewModel::claimAchievement,
                                 )
                                 MainTab.FRIENDS -> FriendsLobbyScreen(
                                     currentUserId = currentUserId,
@@ -350,6 +393,8 @@ private fun AuthenticatedSpellCircle(
                                     profile = profile,
                                     isBusy = busy,
                                     onSaveDeck = viewModel::saveDeck,
+                                    onUpgradeCard = viewModel::upgradeCardRank,
+                                    onCraftPerk = viewModel::craftCardPerk,
                                 )
                             }
                         }

@@ -27,10 +27,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
@@ -55,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.game.CardPerk
 import com.example.game.EffectKind
 import com.example.game.HangingEffect
 import com.example.game.School
@@ -79,17 +81,17 @@ import com.example.ui.theme.StarlightWhite
 import com.example.ui.theme.TwilightSurface
 
 fun schoolIcon(school: School): ImageVector = when (school) {
-    School.FIRE -> Icons.Filled.LocalFireDepartment
-    School.STORM -> Icons.Filled.Bolt
-    School.ICE -> Icons.Filled.AcUnit
-    School.LIFE -> Icons.Filled.Spa
+    School.PYROMANCY -> Icons.Filled.LocalFireDepartment
+    School.ELECTROMANCY -> Icons.Filled.Bolt
+    School.CRYOMANCY -> Icons.Filled.AcUnit
+    School.CHRONOMANCY -> Icons.Filled.Schedule
 }
 
 fun spellSchoolIcon(school: SpellSchool): ImageVector = when (school) {
-    SpellSchool.FIRE -> Icons.Filled.LocalFireDepartment
-    SpellSchool.STORM -> Icons.Filled.Bolt
-    SpellSchool.ICE -> Icons.Filled.AcUnit
-    SpellSchool.LIFE -> Icons.Filled.Spa
+    SpellSchool.PYROMANCY -> Icons.Filled.LocalFireDepartment
+    SpellSchool.ELECTROMANCY -> Icons.Filled.Bolt
+    SpellSchool.CRYOMANCY -> Icons.Filled.AcUnit
+    SpellSchool.CHRONOMANCY -> Icons.Filled.Schedule
     SpellSchool.UNIVERSAL -> Icons.Filled.AutoAwesome
 }
 
@@ -99,6 +101,39 @@ fun spellCategoryIcon(category: SpellCategory): ImageVector = when (category) {
     SpellCategory.BLADE -> Icons.Filled.TrendingUp
     SpellCategory.TRAP -> Icons.Filled.Warning
     SpellCategory.SHIELD -> Icons.Filled.Shield
+    SpellCategory.TEMPORAL_SURGE -> Icons.Filled.Schedule
+}
+
+@Composable
+fun ShardBalancePill(
+    shards: Long,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = BurnishedGold.copy(alpha = 0.16f),
+        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Diamond,
+                contentDescription = "Astral Shards",
+                tint = BurnishedGold,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = shards.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                color = BurnishedGold,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
 }
 
 @Composable
@@ -315,6 +350,7 @@ fun HangingEffectsRow(
                 EffectKind.SHIELD -> ShieldBlue
                 EffectKind.DOT -> DamageRed
                 EffectKind.HOT -> HealGreen
+                EffectKind.PRIME -> effect.school.primaryColor
             }
             val icon = when (effect.kind) {
                 EffectKind.BLADE -> Icons.Filled.TrendingUp
@@ -322,6 +358,7 @@ fun HangingEffectsRow(
                 EffectKind.SHIELD -> Icons.Filled.Shield
                 EffectKind.DOT -> Icons.Filled.LocalFireDepartment
                 EffectKind.HOT -> Icons.Filled.Favorite
+                EffectKind.PRIME -> spellSchoolIcon(effect.school)
             }
             Surface(
                 shape = RoundedCornerShape(8.dp),
@@ -361,6 +398,7 @@ fun SpellCardTile(
 ) {
     val borderColor = when {
         selected -> BurnishedGold
+        spell.upgradeRank >= 2 -> BurnishedGold.copy(alpha = 0.85f)
         affordable -> spell.school.primaryColor.copy(alpha = 0.85f)
         else -> ArcaneOutline.copy(alpha = 0.45f)
     }
@@ -370,8 +408,8 @@ fun SpellCardTile(
         border = BorderStroke(if (selected) 2.5.dp else 1.5.dp, borderColor),
         tonalElevation = if (selected) 8.dp else 2.dp,
         modifier = modifier
-            .width(126.dp)
-            .height(172.dp)
+            .width(134.dp)
+            .height(198.dp)
             .alpha(if (affordable || selected) 1f else 0.56f)
             .clickable(onClick = onClick),
     ) {
@@ -389,7 +427,6 @@ fun SpellCardTile(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // Top row: Pip Cost gem + Accuracy %
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -410,25 +447,40 @@ fun SpellCardTile(
                             fontWeight = FontWeight.Bold,
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = ObsidianNight.copy(alpha = 0.65f),
-                    ) {
-                        Text(
-                            text = "${spell.accuracy}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (spell.accuracy >= 85) HealGreen else MistLavender,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                        )
+                    if (spell.isAoe) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = BurnishedGold.copy(alpha = 0.24f),
+                            border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.8f)),
+                        ) {
+                            Text(
+                                text = "AOE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BurnishedGold,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                            )
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = ObsidianNight.copy(alpha = 0.65f),
+                        ) {
+                            Text(
+                                text = "${spell.accuracy}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (spell.accuracy >= 85) HealGreen else MistLavender,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(6.dp))
 
-                // School icon medallion
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
                         .background(spell.school.primaryColor.copy(alpha = 0.2f))
                         .border(1.5.dp, spell.school.primaryColor.copy(alpha = 0.7f), CircleShape),
@@ -438,11 +490,40 @@ fun SpellCardTile(
                         imageVector = spellSchoolIcon(spell.school),
                         contentDescription = spell.school.displayName,
                         tint = spell.school.glowColor,
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(24.dp),
                     )
                 }
 
-                Spacer(Modifier.height(10.dp))
+                if (spell.upgradeRank > 0 || spell.perk != CardPerk.NONE) {
+                    Spacer(Modifier.height(3.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (spell.upgradeRank > 0) {
+                            Text(
+                                text = spell.rankStars,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BurnishedGold,
+                            )
+                        }
+                        if (spell.perk != CardPerk.NONE) {
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = HealGreen.copy(alpha = 0.22f),
+                            ) {
+                                Text(
+                                    text = spell.perk.shortBadge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = HealGreen,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.height(6.dp))
+                }
 
                 Text(
                     text = spell.name,
@@ -453,6 +534,17 @@ fun SpellCardTile(
                     overflow = TextOverflow.Ellipsis,
                 )
 
+                if (spell.traitTag.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = spell.traitTag,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (spell.isAoe) BurnishedGold else spell.school.glowColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
                 Spacer(Modifier.weight(1f))
 
                 Surface(
@@ -462,7 +554,7 @@ fun SpellCardTile(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -470,21 +562,22 @@ fun SpellCardTile(
                             imageVector = spellCategoryIcon(spell.category),
                             contentDescription = null,
                             tint = spell.school.glowColor,
-                            modifier = Modifier.size(12.dp),
+                            modifier = Modifier.size(11.dp),
                         )
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(3.dp))
                         Text(
                             text = spell.statSummary(),
                             style = MaterialTheme.typography.labelSmall,
                             color = StarlightWhite,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
 
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = spell.school.displayName.uppercase(),
+                    text = if (spell.isAoe) "${spell.accuracy}% • ${spell.school.shortName.uppercase()}" else spell.school.shortName.uppercase(),
                     style = MaterialTheme.typography.labelSmall,
                     color = DimRuneGray,
                 )
