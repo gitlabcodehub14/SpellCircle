@@ -143,7 +143,7 @@ internal fun DuelCircleFormation(
             }
 
             listOf(0.125f, 0.375f, 0.625f, 0.875f).forEachIndexed { index, x ->
-                val enemySchool = opponents.getOrNull(index)?.school ?: School.UNIVERSAL
+                val enemySchool = opponents.getOrNull(index)?.school ?: player.school
                 listOf(
                     androidx.compose.ui.geometry.Offset(size.width * x, size.height * 0.22f) to enemySchool,
                     androidx.compose.ui.geometry.Offset(size.width * x, size.height * 0.78f) to player.school,
@@ -347,7 +347,7 @@ internal fun FloatingCombatResult(
                 color = if (result.startsWith("-")) DamageRedTint else Color(0xFF6FE0A4),
                 modifier = Modifier
                     .padding(horizontal = 18.dp, vertical = 8.dp)
-                    .offset(y = -progress.value * 38.dp),
+                    .offset(y = -(progress.value * 38).dp),
             )
         }
     }
