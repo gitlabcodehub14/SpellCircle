@@ -1,8 +1,20 @@
 <resources>
     <string name="app_name">SpellCircle</string>
     <string name="tagline">Arcane Duel Circle</string>
-    <string name="auth_subtitle">Master the four schools, build your deck, and duel friends by room code.</string>
-    <string name="sign_in_google">Sign in with Google</string>
+    <string name="auth_subtitle">Sign in or create an account to save your wizard, decks, and campaign progress.</string>
+    <string name="auth_mode_sign_in">Sign In</string>
+    <string name="auth_mode_create_account">Create Account</string>
+    <string name="auth_wizard_name_label">Wizard name (optional)</string>
+    <string name="auth_email_label">Email</string>
+    <string name="auth_password_label">Password</string>
+    <string name="auth_confirm_password_label">Confirm password</string>
+    <string name="auth_forgot_password">Forgot password?</string>
+    <string name="auth_submit_sign_in">Sign In</string>
+    <string name="auth_submit_create">Create Account</string>
+    <string name="auth_signing_in">Entering Citadel…</string>
+    <string name="auth_creating_account">Binding Spellbook…</string>
+    <string name="auth_show_password">Show password</string>
+    <string name="auth_hide_password">Hide password</string>
     <string name="sign_out">Sign out</string>
     <string name="nav_citadel">Citadel</string>
     <string name="nav_campaign">Campaign</string>

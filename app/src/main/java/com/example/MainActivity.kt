@@ -54,12 +54,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -148,11 +146,15 @@ private enum class MainTab(
 @Composable
 private fun SpellCircleApp() {
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var pendingWizardName by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
         val auth = Firebase.auth
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
             currentUser = firebaseAuth.currentUser
+            if (firebaseAuth.currentUser == null) {
+                pendingWizardName = null
+            }
         }
         auth.addAuthStateListener(listener)
         onDispose { auth.removeAuthStateListener(listener) }
@@ -160,12 +162,18 @@ private fun SpellCircleApp() {
 
     val user = currentUser
     if (user == null) {
-        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+        AuthScreen(
+            onPrepareDisplayName = { name -> pendingWizardName = name },
+            onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+        )
     } else {
         key(user.uid) {
             AuthenticatedSpellCircle(
                 currentUserId = user.uid,
-                displayName = user.displayName ?: user.email?.substringBefore("@") ?: "Wizard",
+                displayName = pendingWizardName?.takeIf { it.isNotBlank() }
+                    ?: user.displayName?.takeIf { it.isNotBlank() }
+                    ?: user.email?.substringBefore("@")
+                    ?: "Wizard",
             )
         }
     }
@@ -176,9 +184,7 @@ private fun AuthenticatedSpellCircle(
     currentUserId: String,
     displayName: String,
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     val viewModel: MainViewModel = viewModel(
@@ -369,7 +375,7 @@ private fun AuthenticatedSpellCircle(
                                     onGoToFriends = { selectedTab = MainTab.FRIENDS },
                                     onGoToDeck = { selectedTab = MainTab.DECK },
                                     onUpdateIdentity = viewModel::updateWizardIdentity,
-                                    onSignOut = { signOutUser(credentialManager, scope) },
+                                    onSignOut = { signOutUser() },
                                 )
                                 MainTab.CAMPAIGN -> CampaignScreen(
                                     profile = profile,
