@@ -27,7 +27,11 @@ data class WizardProfile(
         get() = School.fromName(school)
 
     val level: Int
-        get() = 1 + (xp / 150L).toInt()
+        get() = 1 + (xp / XP_PER_LEVEL).toInt()
+
+    companion object {
+        const val XP_PER_LEVEL = 150L
+    }
 }
 
 @Keep

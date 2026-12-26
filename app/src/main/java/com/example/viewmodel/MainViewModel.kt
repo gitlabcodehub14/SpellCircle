@@ -158,7 +158,7 @@ class MainViewModel(
     fun saveDeck(cardIds: List<String>) {
         viewModelScope.launch {
             _busy.value = true
-            repository.saveDeck(currentUserId, cardIds)
+            repository.saveDeck(currentUserId, cardIds, currentProfileOrDefault().level)
                 .onSuccess { _feedbackMessage.value = "Deck saved (${cardIds.size} spells)." }
                 .onFailure { _feedbackMessage.value = it.localizedMessage ?: "Could not save deck." }
             _busy.value = false
@@ -174,6 +174,7 @@ class MainViewModel(
         val school = profile.parsedSchool
 
         playerDeck = profile.deckCardIds.mapNotNull(SpellCatalog::findById)
+            .filter { SpellCatalog.isUnlocked(it, profile.level) }
             .ifEmpty { SpellCatalog.defaultDeckFor(school).mapNotNull(SpellCatalog::findById) }
         playerDrawPile.clear()
         playerDrawPile.addAll(playerDeck.shuffled())
@@ -454,6 +455,7 @@ class MainViewModel(
         val profile = currentProfileOrDefault()
         val school = profile.parsedSchool
         playerDeck = profile.deckCardIds.mapNotNull(SpellCatalog::findById)
+            .filter { SpellCatalog.isUnlocked(it, profile.level) }
             .ifEmpty { SpellCatalog.defaultDeckFor(school).mapNotNull(SpellCatalog::findById) }
         playerDrawPile.clear()
         playerDrawPile.addAll(playerDeck.shuffled())

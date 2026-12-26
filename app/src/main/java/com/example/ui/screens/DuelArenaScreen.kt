@@ -65,12 +65,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.game.SpellEngine
+import com.example.game.SpellCatalog
 import com.example.ui.components.AsyncDrawableImage
 import com.example.ui.components.HangingEffectsRow
 import com.example.ui.components.HpBarMeter
 import com.example.ui.components.PipRow
 import com.example.ui.components.SchoolBadge
 import com.example.ui.components.SpellCardTile
+import com.example.ui.components.SpellCastEffect
 import com.example.ui.theme.ArcaneOutline
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.DamageRed
@@ -550,6 +552,23 @@ fun DuelArenaScreen(
                     }
                 }
             }
+        }
+
+        if (state.status != "waiting") {
+            val castSpell = remember(state.lastBannerText) {
+                SpellCatalog.findMentionedSpell(state.lastBannerText)
+            }
+            SpellCastEffect(
+                spell = castSpell,
+                actionType = state.lastBannerType,
+                animationKey = "${state.round}:${state.lastBannerType}:${state.lastBannerText}",
+                isPlayerCaster = listOf(
+                    "${state.player.name} cast ",
+                    "${state.player.name} raised ",
+                    "${state.player.name} placed ",
+                    "${state.player.name}'s ",
+                ).any { prefix -> state.lastBannerText.startsWith(prefix) },
+            )
         }
 
         // Victory / Defeat Overlay
