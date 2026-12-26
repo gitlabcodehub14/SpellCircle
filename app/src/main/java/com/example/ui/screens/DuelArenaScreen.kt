@@ -341,7 +341,6 @@ fun DuelArenaScreen(
                         }
                         }
                     }
-                }
                 Spacer(Modifier.weight(1f))
             } else {
                 // Active Duel Layout
