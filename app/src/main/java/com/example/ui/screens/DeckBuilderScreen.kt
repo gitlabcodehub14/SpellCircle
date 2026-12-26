@@ -44,7 +44,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -85,12 +84,6 @@ fun DeckBuilderScreen(
     }
     val isValidSize = draftIds.size in SpellCatalog.MIN_DECK_SIZE..SpellCatalog.MAX_DECK_SIZE
     val hasChanges = draftIds != profile.deckCardIds
-    val unlockedCount = remember(profile.level) {
-        SpellCatalog.allSpells.count { SpellCatalog.isUnlocked(it, profile.level) }
-    }
-    val nextUnlocks = remember(profile.level) { SpellCatalog.nextUnlocks(profile.level) }
-    val levelProgress = (profile.xp % WizardProfile.XP_PER_LEVEL).toFloat() /
-        WizardProfile.XP_PER_LEVEL.toFloat()
 
     Box(
         modifier = modifier
@@ -149,53 +142,6 @@ fun DeckBuilderScreen(
                         .height(6.dp)
                         .clip(RoundedCornerShape(50)),
                 )
-
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = TwilightSurface,
-                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = "Level ${profile.level} • $unlockedCount / ${SpellCatalog.allSpells.size} cards unlocked",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = BurnishedGold,
-                        )
-                        LinearProgressIndicator(
-                            progress = { levelProgress },
-                            color = BurnishedGold,
-                            trackColor = ObsidianNight,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(50)),
-                        )
-                        Text(
-                            text = "${profile.xp % WizardProfile.XP_PER_LEVEL} / ${WizardProfile.XP_PER_LEVEL} XP this level",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MistLavender,
-                        )
-                        if (nextUnlocks != null) {
-                            val (unlockLevel, spells) = nextUnlocks
-                            Text(
-                                text = "Next at level $unlockLevel: ${spells.joinToString { it.name }}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MistLavender,
-                                maxLines = 2,
-                            )
-                        } else {
-                            Text(
-                                text = "You have unlocked every card!",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = HealGreen,
-                            )
-                        }
-                    }
-                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -264,14 +210,10 @@ fun DeckBuilderScreen(
             ) {
                 items(filteredSpells, key = { it.id }) { spell ->
                     val copies = countById[spell.id] ?: 0
-                    val isUnlocked = SpellCatalog.isUnlocked(spell, profile.level)
                     DeckSpellRow(
                         spell = spell,
                         copies = copies,
-                        isUnlocked = isUnlocked,
-                        canAdd = isUnlocked &&
-                            copies < SpellCatalog.MAX_COPIES_PER_CARD &&
-                            draftIds.size < SpellCatalog.MAX_DECK_SIZE,
+                        canAdd = copies < SpellCatalog.MAX_COPIES_PER_CARD && draftIds.size < SpellCatalog.MAX_DECK_SIZE,
                         canRemove = copies > 0,
                         onAdd = { draftIds = draftIds + spell.id },
                         onRemove = {
@@ -317,7 +259,6 @@ private fun SchoolFilterChip(
 private fun DeckSpellRow(
     spell: SpellCard,
     copies: Int,
-    isUnlocked: Boolean,
     canAdd: Boolean,
     canRemove: Boolean,
     onAdd: () -> Unit,
@@ -330,9 +271,7 @@ private fun DeckSpellRow(
             width = if (copies > 0) 1.5.dp else 1.dp,
             color = if (copies > 0) spell.school.primaryColor.copy(alpha = 0.65f) else ArcaneOutline.copy(alpha = 0.6f),
         ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .alpha(if (isUnlocked) 1f else 0.68f),
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier
@@ -389,14 +328,6 @@ private fun DeckSpellRow(
                     color = MistLavender,
                     maxLines = 1,
                 )
-                if (!isUnlocked) {
-                    Text(
-                        text = "Unlocks at level ${spell.unlockLevel}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = BurnishedGold,
-                        maxLines = 1,
-                    )
-                }
             }
             IconButton(
                 onClick = onRemove,

@@ -8,8 +8,8 @@ import com.example.game.CombatantState
 import com.example.game.DuelRoom
 import com.example.game.HangingEffect
 import com.example.game.School
-import com.example.game.SoloEncounter
-import com.example.game.SoloEncounterCatalog
+import com.example.game.SoloBoss
+import com.example.game.SoloBossCatalog
 import com.example.game.SpellCard
 import com.example.game.SpellCatalog
 import com.example.game.SpellEngine
@@ -38,7 +38,7 @@ sealed interface UiState<out T> {
 
 sealed interface ActiveDuelMode {
     data object None : ActiveDuelMode
-    data class Solo(val encounter: SoloEncounter) : ActiveDuelMode
+    data class Solo(val boss: SoloBoss) : ActiveDuelMode
     data class Online(val roomCode: String) : ActiveDuelMode
 }
 
@@ -47,8 +47,6 @@ data class DuelUiState(
     val room: DuelRoom? = null,
     val player: CombatantState = CombatantState("Wizard", School.FIRE, 480, 480, 1, 0),
     val opponent: CombatantState = CombatantState("Rival", School.STORM, 420, 420, 1, 0),
-    val opponents: List<CombatantState> = emptyList(),
-    val selectedOpponentIndex: Int = 0,
     val hand: List<SpellCard> = emptyList(),
     val drawPileCount: Int = 0,
     val selectedCardIndex: Int? = null,
@@ -121,7 +119,7 @@ class MainViewModel(
 
     private var playerDeck: List<SpellCard> = emptyList()
     private val playerDrawPile: MutableList<SpellCard> = mutableListOf()
-    private val bossDecks: MutableMap<String, List<SpellCard>> = mutableMapOf()
+    private var bossDeck: List<SpellCard> = emptyList()
     private var onlineRoomJob: Job? = null
     private var lastObservedRound: Int = 0
     private var lastObservedTurnUid: String = ""
@@ -160,7 +158,7 @@ class MainViewModel(
     fun saveDeck(cardIds: List<String>) {
         viewModelScope.launch {
             _busy.value = true
-            repository.saveDeck(currentUserId, cardIds, currentProfileOrDefault().level)
+            repository.saveDeck(currentUserId, cardIds)
                 .onSuccess { _feedbackMessage.value = "Deck saved (${cardIds.size} spells)." }
                 .onFailure { _feedbackMessage.value = it.localizedMessage ?: "Could not save deck." }
             _busy.value = false
@@ -169,38 +167,26 @@ class MainViewModel(
 
     // ---- SOLO DUEL ----
 
-    fun startSoloDuel(encounterId: String) {
-        val profile = currentProfileOrDefault()
-        val encounter = SoloEncounterCatalog.findById(encounterId)
-        if (!SoloEncounterCatalog.isUnlocked(encounter, profile.level)) {
-            _feedbackMessage.value = "${encounter.name} unlocks at level ${encounter.requiredLevel}."
-            return
-        }
+    fun startSoloDuel(bossId: String) {
         stopOnlineRoomObserver()
+        val boss = SoloBossCatalog.findById(bossId)
+        val profile = currentProfileOrDefault()
         val school = profile.parsedSchool
 
         playerDeck = profile.deckCardIds.mapNotNull(SpellCatalog::findById)
-            .filter { SpellCatalog.isUnlocked(it, profile.level) }
             .ifEmpty { SpellCatalog.defaultDeckFor(school).mapNotNull(SpellCatalog::findById) }
         playerDrawPile.clear()
         playerDrawPile.addAll(playerDeck.shuffled())
-        bossDecks.clear()
-        encounter.enemies.forEach { enemy ->
-            bossDecks[enemy.id] = enemy.deckIds.mapNotNull(SpellCatalog::findById)
-        }
+        bossDeck = boss.deckIds.mapNotNull(SpellCatalog::findById)
 
         val initialHand = SpellEngine.refillHand(emptyList(), playerDrawPile, playerDeck)
         val player = CombatantState(profile.wizardName, school, school.baseHp, school.baseHp, 1, 0)
-        val opponents = encounter.enemies.map { enemy ->
-            CombatantState(enemy.name, enemy.school, enemy.maxHp, enemy.maxHp, 1, 0)
-        }
+        val opponent = CombatantState(boss.name, boss.school, boss.maxHp, boss.maxHp, 1, 0)
 
         _duelState.value = DuelUiState(
-            mode = ActiveDuelMode.Solo(encounter),
+            mode = ActiveDuelMode.Solo(boss),
             player = player,
-            opponent = opponents.first(),
-            opponents = opponents,
-            selectedOpponentIndex = 0,
+            opponent = opponent,
             hand = initialHand,
             drawPileCount = playerDrawPile.size,
             selectedCardIndex = null,
@@ -208,38 +194,14 @@ class MainViewModel(
             isPlayerTurn = true,
             isResolving = false,
             status = "active",
-            lastBannerText = "${opponents.joinToString(", ") { it.name }} enter the duel circle! Your turn.",
-            lastBannerSchool = SpellSchool.fromName(opponents.first().school.name),
+            lastBannerText = "${boss.name} enters the duel circle! Your turn.",
+            lastBannerSchool = SpellSchool.fromName(boss.school.name),
             lastBannerType = "SYSTEM",
-            turnLog = listOf(
-                TurnLogEntry(
-                    1,
-                    "${encounter.name} begins: ${opponents.size} monster${if (opponents.size == 1) "" else "s"}.",
-                    SpellSchool.UNIVERSAL,
-                    "SYSTEM",
-                )
-            ),
+            turnLog = listOf(TurnLogEntry(1, "Duel began vs ${boss.name} (${boss.title}).", SpellSchool.UNIVERSAL, "SYSTEM")),
             outcomeRecorded = false,
-            opponentPortraitRes = encounter.enemies.first().portraitRes,
-            xpReward = encounter.xpReward,
+            opponentPortraitRes = boss.portraitRes,
+            xpReward = boss.xpReward,
         )
-    }
-
-    fun selectOpponent(index: Int) {
-        _duelState.update { state ->
-            val target = state.opponents.getOrNull(index)
-            if (state.mode !is ActiveDuelMode.Solo ||
-                !state.isPlayerTurn ||
-                state.isResolving ||
-                state.status != "active" ||
-                target == null ||
-                target.hp <= 0
-            ) {
-                state
-            } else {
-                state.copy(opponent = target, selectedOpponentIndex = index)
-            }
-        }
     }
 
     fun selectCard(index: Int) {
@@ -303,43 +265,23 @@ class MainViewModel(
 
         viewModelScope.launch {
             var player = startState.player
-            var opponents = startState.opponents.ifEmpty { listOf(startState.opponent) }
-            var selectedOpponentIndex = preferredLivingOpponentIndex(opponents, startState.selectedOpponentIndex)
+            var boss = startState.opponent
             var hand = startState.hand
             val log = startState.turnLog.toMutableList()
-            val encounter = (startState.mode as? ActiveDuelMode.Solo)?.encounter
-            val encounterName = encounter?.name ?: startState.opponent.name
-            val enemyDecks = encounter?.enemies?.map { bossDecks[it.id].orEmpty() }.orEmpty()
-
-            fun syncCombatants() {
-                selectedOpponentIndex = preferredLivingOpponentIndex(opponents, selectedOpponentIndex)
-                _duelState.update {
-                    it.copy(
-                        player = player,
-                        opponent = opponents[selectedOpponentIndex],
-                        opponents = opponents,
-                        selectedOpponentIndex = selectedOpponentIndex,
-                    )
-                }
-            }
 
             if (card != null && cardIndex != null) {
-                val target = opponents[selectedOpponentIndex]
-                val res = SpellEngine.resolveSpell(player, target, card)
+                val res = SpellEngine.resolveSpell(player, boss, card)
                 player = res.caster
-                opponents = opponents.toMutableList().also { it[selectedOpponentIndex] = res.target }
+                boss = res.target
                 log.add(0, TurnLogEntry(startState.round, res.actionText, res.school, res.actionType))
                 if (!res.fizzled) {
                     val removed = hand.toMutableList().apply { removeAt(cardIndex) }
                     hand = SpellEngine.refillHand(removed, playerDrawPile, playerDeck)
                 }
-                selectedOpponentIndex = preferredLivingOpponentIndex(opponents, selectedOpponentIndex)
                 _duelState.update {
                     it.copy(
                         player = player,
-                        opponent = opponents[selectedOpponentIndex],
-                        opponents = opponents,
-                        selectedOpponentIndex = selectedOpponentIndex,
+                        opponent = boss,
                         hand = hand,
                         drawPileCount = playerDrawPile.size,
                         lastBannerText = res.actionText,
@@ -351,7 +293,6 @@ class MainViewModel(
             } else {
                 val msg = "${player.name} passed to save pips."
                 log.add(0, TurnLogEntry(startState.round, msg, SpellSchool.fromName(player.school.name), "PASS"))
-                syncCombatants()
                 _duelState.update {
                     it.copy(
                         lastBannerText = msg,
@@ -362,89 +303,75 @@ class MainViewModel(
                 }
             }
 
-            if (opponents.all { it.hp <= 0 }) {
-                finishSoloDuel(won = true, bossName = encounterName, xpReward = startState.xpReward)
+            if (boss.hp <= 0) {
+                finishSoloDuel(won = true, boss.name, startState.xpReward)
                 return@launch
             }
 
             delay(850L)
 
-            for (index in opponents.indices) {
-                var enemy = opponents[index]
-                if (enemy.hp <= 0 || player.hp <= 0) continue
-
-                val (tickedEnemy, enemyTickNotes) = SpellEngine.tickOverTimeEffects(enemy)
-                enemy = tickedEnemy
-                opponents = opponents.toMutableList().also { it[index] = enemy }
-                syncCombatants()
-                if (enemyTickNotes.isNotEmpty()) {
-                    val note = enemyTickNotes.joinToString(" • ")
-                    log.add(0, TurnLogEntry(startState.round, note, SpellSchool.fromName(enemy.school.name), "DAMAGE"))
-                    val focus = opponents[selectedOpponentIndex]
-                    _duelState.update {
-                        it.copy(
-                            opponent = focus,
-                            opponents = opponents,
-                            lastBannerText = note,
-                            lastBannerSchool = SpellSchool.fromName(enemy.school.name),
-                            lastBannerType = "DAMAGE",
-                            turnLog = log.take(20),
-                        )
-                    }
-                    delay(450L)
+            // Boss DoT / HoT tick at start of boss turn
+            val (tickedBoss, bossTickNotes) = SpellEngine.tickOverTimeEffects(boss)
+            boss = tickedBoss
+            if (bossTickNotes.isNotEmpty()) {
+                val note = bossTickNotes.joinToString(" • ")
+                log.add(0, TurnLogEntry(startState.round, note, SpellSchool.fromName(boss.school.name), "DAMAGE"))
+                _duelState.update {
+                    it.copy(
+                        opponent = boss,
+                        lastBannerText = note,
+                        lastBannerType = "DAMAGE",
+                        turnLog = log.take(20),
+                    )
                 }
-                if (enemy.hp <= 0) continue
-
-                val aiSpell = SpellEngine.chooseAiSpell(enemy, player, enemyDecks.getOrNull(index).orEmpty())
-                if (aiSpell != null) {
-                    val aiRes = SpellEngine.resolveSpell(enemy, player, aiSpell)
-                    enemy = aiRes.caster
-                    player = aiRes.target
-                    opponents = opponents.toMutableList().also { it[index] = enemy }
-                    log.add(0, TurnLogEntry(startState.round, aiRes.actionText, aiRes.school, aiRes.actionType))
-                    syncCombatants()
-                    _duelState.update {
-                        it.copy(
-                            lastBannerText = aiRes.actionText,
-                            lastBannerSchool = aiRes.school,
-                            lastBannerType = aiRes.actionType,
-                            turnLog = log.take(20),
-                        )
-                    }
-                } else {
-                    val msg = "${enemy.name} passed to channel pips."
-                    log.add(0, TurnLogEntry(startState.round, msg, SpellSchool.fromName(enemy.school.name), "PASS"))
-                    syncCombatants()
-                    _duelState.update {
-                        it.copy(
-                            lastBannerText = msg,
-                            lastBannerSchool = SpellSchool.fromName(enemy.school.name),
-                            lastBannerType = "PASS",
-                            turnLog = log.take(20),
-                        )
-                    }
-                }
-                if (player.hp <= 0) {
-                    finishSoloDuel(won = false, bossName = encounterName, xpReward = 25)
-                    return@launch
-                }
-                delay(450L)
+                delay(550L)
             }
-
-            if (opponents.all { it.hp <= 0 }) {
-                finishSoloDuel(won = true, bossName = encounterName, xpReward = startState.xpReward)
+            if (boss.hp <= 0) {
+                finishSoloDuel(won = true, boss.name, startState.xpReward)
                 return@launch
             }
 
-            delay(250L)
+            // Boss AI chooses spell
+            val aiSpell = SpellEngine.chooseAiSpell(boss, player, bossDeck)
+            if (aiSpell != null) {
+                val aiRes = SpellEngine.resolveSpell(boss, player, aiSpell)
+                boss = aiRes.caster
+                player = aiRes.target
+                log.add(0, TurnLogEntry(startState.round, aiRes.actionText, aiRes.school, aiRes.actionType))
+                _duelState.update {
+                    it.copy(
+                        player = player,
+                        opponent = boss,
+                        lastBannerText = aiRes.actionText,
+                        lastBannerSchool = aiRes.school,
+                        lastBannerType = aiRes.actionType,
+                        turnLog = log.take(20),
+                    )
+                }
+            } else {
+                val msg = "${boss.name} passed to channel pips."
+                log.add(0, TurnLogEntry(startState.round, msg, SpellSchool.fromName(boss.school.name), "PASS"))
+                _duelState.update {
+                    it.copy(
+                        lastBannerText = msg,
+                        lastBannerType = "PASS",
+                        turnLog = log.take(20),
+                    )
+                }
+            }
 
-            // At the next round, the player and each surviving monster tick effects and gain a pip.
+            if (player.hp <= 0) {
+                finishSoloDuel(won = false, boss.name, 25)
+                return@launch
+            }
+
+            delay(700L)
+
+            // Next Round: tick player DoT/HoT and grant pips to both!
             val nextRound = startState.round + 1
             val (tickedPlayer, playerTickNotes) = SpellEngine.tickOverTimeEffects(player)
             player = SpellEngine.grantRoundPip(tickedPlayer)
-            opponents = opponents.map { enemy ->
-                if (enemy.hp > 0) SpellEngine.grantRoundPip(enemy) else enemy
-            }
+            boss = SpellEngine.grantRoundPip(boss)
             val roundMsg = if (playerTickNotes.isNotEmpty()) {
                 "Round $nextRound • ${playerTickNotes.joinToString(" • ")}"
             } else {
@@ -452,14 +379,15 @@ class MainViewModel(
             }
 
             if (player.hp <= 0) {
-                syncCombatants()
-                finishSoloDuel(won = false, bossName = encounterName, xpReward = 25)
+                _duelState.update { it.copy(player = player, opponent = boss) }
+                finishSoloDuel(won = false, boss.name, 25)
                 return@launch
             }
 
-            syncCombatants()
             _duelState.update {
                 it.copy(
+                    player = player,
+                    opponent = boss,
                     round = nextRound,
                     isPlayerTurn = true,
                     isResolving = false,
@@ -469,13 +397,6 @@ class MainViewModel(
                 )
             }
         }
-    }
-
-    private fun preferredLivingOpponentIndex(opponents: List<CombatantState>, preferredIndex: Int): Int {
-        if (opponents[preferredIndex.coerceIn(opponents.indices)].hp > 0) {
-            return preferredIndex.coerceIn(opponents.indices)
-        }
-        return opponents.indexOfFirst { it.hp > 0 }.coerceAtLeast(0)
     }
 
     private fun finishSoloDuel(won: Boolean, bossName: String, xpReward: Int) {
@@ -533,7 +454,6 @@ class MainViewModel(
         val profile = currentProfileOrDefault()
         val school = profile.parsedSchool
         playerDeck = profile.deckCardIds.mapNotNull(SpellCatalog::findById)
-            .filter { SpellCatalog.isUnlocked(it, profile.level) }
             .ifEmpty { SpellCatalog.defaultDeckFor(school).mapNotNull(SpellCatalog::findById) }
         playerDrawPile.clear()
         playerDrawPile.addAll(playerDeck.shuffled())

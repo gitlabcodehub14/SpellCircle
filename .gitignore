@@ -1,6 +1,8 @@
 *.iml
 .gradle
 .kotlin
+/app/google-services.json
+/local.properties
 /.idea/caches
 /.idea/libraries
 /.idea/modules.xml
@@ -12,7 +14,8 @@
 /captures
 .externalNativeBuild
 .cxx
+local.properties
 .env
+debug.keystore
 .android-preview/
 *-debug.log
-local.properties

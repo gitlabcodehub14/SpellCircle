@@ -43,7 +43,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -360,11 +359,6 @@ fun SpellCardTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val cardScale by animateFloatAsState(
-        targetValue = if (selected) 1.045f else 1f,
-        animationSpec = spring(stiffness = 420f),
-        label = "spell_card_scale",
-    )
     val borderColor = when {
         selected -> BurnishedGold
         affordable -> spell.school.primaryColor.copy(alpha = 0.85f)
@@ -376,10 +370,9 @@ fun SpellCardTile(
         border = BorderStroke(if (selected) 2.5.dp else 1.5.dp, borderColor),
         tonalElevation = if (selected) 8.dp else 2.dp,
         modifier = modifier
-            .width(84.dp)
-            .height(112.dp)
+            .width(126.dp)
+            .height(172.dp)
             .alpha(if (affordable || selected) 1f else 0.56f)
-            .scale(cardScale)
             .clickable(onClick = onClick),
     ) {
         Box(
@@ -390,7 +383,7 @@ fun SpellCardTile(
                         listOf(spell.school.containerColor, ObsidianNight.copy(alpha = 0.94f))
                     )
                 )
-                .padding(6.dp),
+                .padding(10.dp),
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -404,7 +397,7 @@ fun SpellCardTile(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(20.dp)
+                            .size(26.dp)
                             .clip(CircleShape)
                             .background(if (affordable) BurnishedGold else PipEmpty)
                             .border(1.dp, StarlightWhite.copy(alpha = 0.6f), CircleShape),
@@ -430,18 +423,33 @@ fun SpellCardTile(
                     }
                 }
 
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(10.dp))
 
-                SpellCardArtwork(spell = spell, artSize = 26.dp)
+                // School icon medallion
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(spell.school.primaryColor.copy(alpha = 0.2f))
+                        .border(1.5.dp, spell.school.primaryColor.copy(alpha = 0.7f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = spellSchoolIcon(spell.school),
+                        contentDescription = spell.school.displayName,
+                        tint = spell.school.glowColor,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
 
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(10.dp))
 
                 Text(
                     text = spell.name,
                     style = MaterialTheme.typography.labelMedium,
                     color = StarlightWhite,
                     textAlign = TextAlign.Center,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
 
@@ -454,7 +462,7 @@ fun SpellCardTile(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 2.dp),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -462,9 +470,9 @@ fun SpellCardTile(
                             imageVector = spellCategoryIcon(spell.category),
                             contentDescription = null,
                             tint = spell.school.glowColor,
-                            modifier = Modifier.size(10.dp),
+                            modifier = Modifier.size(12.dp),
                         )
-                        Spacer(Modifier.width(2.dp))
+                        Spacer(Modifier.width(4.dp))
                         Text(
                             text = spell.statSummary(),
                             style = MaterialTheme.typography.labelSmall,
@@ -474,7 +482,7 @@ fun SpellCardTile(
                     }
                 }
 
-                Spacer(Modifier.height(1.dp))
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = spell.school.displayName.uppercase(),
                     style = MaterialTheme.typography.labelSmall,

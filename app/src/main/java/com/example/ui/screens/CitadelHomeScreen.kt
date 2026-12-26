@@ -26,12 +26,10 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,8 +52,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.game.School
-import com.example.game.SoloEncounter
-import com.example.game.SoloEncounterCatalog
+import com.example.game.SoloBoss
+import com.example.game.SoloBossCatalog
 import com.example.game.WizardProfile
 import com.example.ui.components.AsyncDrawableImage
 import com.example.ui.components.SchoolBadge
@@ -77,15 +75,9 @@ fun CitadelHomeScreen(
     onGoToDeck: () -> Unit,
     onUpdateIdentity: (String, School) -> Unit,
     onSignOut: () -> Unit,
-    accountEmail: String?,
-    isGoogleLinked: Boolean,
-    isLinkingGoogle: Boolean,
-    googleLinkMessage: String?,
-    onConnectGoogle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showEditDialog by remember { mutableStateOf(false) }
-    var showSettingsDialog by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier
@@ -148,16 +140,6 @@ fun CitadelHomeScreen(
                             )
                         }
                         IconButton(
-                            onClick = { showSettingsDialog = true },
-                            modifier = Modifier.testTag("settings_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Settings,
-                                contentDescription = "Account settings",
-                                tint = MistLavender,
-                            )
-                        }
-                        IconButton(
                             onClick = onSignOut,
                             modifier = Modifier.testTag("sign_out_button"),
                         ) {
@@ -215,7 +197,7 @@ fun CitadelHomeScreen(
                             Spacer(Modifier.height(10.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(
-                                    onClick = { onStartSoloDuel(SoloEncounterCatalog.encounters.first().id) },
+                                    onClick = { onStartSoloDuel(SoloBossCatalog.bosses.first().id) },
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = BurnishedGold,
@@ -327,11 +309,10 @@ fun CitadelHomeScreen(
                 )
             }
 
-            items(SoloEncounterCatalog.encounters, key = { it.id }) { encounter ->
+            items(SoloBossCatalog.bosses, key = { it.id }) { boss ->
                 BossCard(
-                    encounter = encounter,
-                    unlocked = SoloEncounterCatalog.isUnlocked(encounter, profile.level),
-                    onClick = { onStartSoloDuel(encounter.id) },
+                    boss = boss,
+                    onClick = { onStartSoloDuel(boss.id) },
                 )
             }
 
@@ -350,92 +331,6 @@ fun CitadelHomeScreen(
             },
         )
     }
-
-    if (showSettingsDialog) {
-        AccountSettingsDialog(
-            accountEmail = accountEmail,
-            isGoogleLinked = isGoogleLinked,
-            isLinkingGoogle = isLinkingGoogle,
-            message = googleLinkMessage,
-            onConnectGoogle = onConnectGoogle,
-            onDismiss = { showSettingsDialog = false },
-        )
-    }
-}
-
-@Composable
-private fun AccountSettingsDialog(
-    accountEmail: String?,
-    isGoogleLinked: Boolean,
-    isLinkingGoogle: Boolean,
-    message: String?,
-    onConnectGoogle: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = ElevatedPlum,
-        title = {
-            Text(
-                text = "Account settings",
-                style = MaterialTheme.typography.headlineSmall,
-                color = StarlightWhite,
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = accountEmail ?: "Signed in",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MistLavender,
-                )
-                Text(
-                    text = if (isGoogleLinked) {
-                        "Google account connected"
-                    } else {
-                        "Connect Google to this account for easier sign-in."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = StarlightWhite,
-                )
-                if (message != null) {
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            if (!isGoogleLinked) {
-                Button(
-                    onClick = onConnectGoogle,
-                    enabled = !isLinkingGoogle,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = BurnishedGold,
-                        contentColor = ObsidianNight,
-                    ),
-                    modifier = Modifier.testTag("connect_google_button"),
-                ) {
-                    if (isLinkingGoogle) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            color = ObsidianNight,
-                            strokeWidth = 2.dp,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text(if (isLinkingGoogle) "Connecting..." else "Connect Google")
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close")
-            }
-        },
-    )
 }
 
 @Composable
@@ -466,18 +361,17 @@ private fun StatPillCard(label: String, value: String, modifier: Modifier = Modi
 
 @Composable
 private fun BossCard(
-    encounter: SoloEncounter,
-    unlocked: Boolean,
+    boss: SoloBoss,
     onClick: () -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = TwilightSurface,
-        border = BorderStroke(1.dp, encounter.school.primaryColor.copy(alpha = if (unlocked) 0.55f else 0.25f)),
+        border = BorderStroke(1.dp, boss.school.primaryColor.copy(alpha = 0.55f)),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = unlocked, onClick = onClick)
-            .testTag("boss_card_${encounter.id}"),
+            .clickable(onClick = onClick)
+            .testTag("boss_card_${boss.id}"),
     ) {
         Row(
             modifier = Modifier
@@ -485,17 +379,16 @@ private fun BossCard(
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val portraitRes = encounter.portraitRes
-            if (portraitRes != null) {
+            if (boss.portraitRes != null) {
                 AsyncDrawableImage(
-                    resId = portraitRes,
-                    contentDescription = "${encounter.name}, ${encounter.title}",
+                    resId = boss.portraitRes,
+                    contentDescription = "${boss.name}, ${boss.title}",
                     modifier = Modifier
                         .size(66.dp)
                         .clip(RoundedCornerShape(16.dp)),
                 )
             } else {
-                SchoolEmblemCircle(school = encounter.school, size = 66.dp)
+                SchoolEmblemCircle(school = boss.school, size = 66.dp)
             }
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -504,48 +397,36 @@ private fun BossCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = encounter.name,
+                        text = boss.name,
                         style = MaterialTheme.typography.titleLarge,
                         color = StarlightWhite,
                     )
-                    SchoolBadge(school = encounter.school, compact = true)
+                    SchoolBadge(school = boss.school, compact = true)
                 }
                 Text(
-                    text = encounter.title,
+                    text = boss.title,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MistLavender,
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = if (unlocked) {
-                        "${encounter.enemies.size} monsters • ${encounter.maxHp} HP • +${encounter.xpReward} XP"
-                    } else {
-                        "Unlocks at level ${encounter.requiredLevel} • ${encounter.enemies.size} monsters"
-                    },
+                    text = "${boss.difficulty} • ${boss.maxHp} HP • +${boss.xpReward} XP",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (unlocked) BurnishedGold else MistLavender,
+                    color = BurnishedGold,
                 )
             }
             Box(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(encounter.school.containerColor),
+                    .background(boss.school.containerColor),
                 contentAlignment = Alignment.Center,
             ) {
-                if (unlocked) {
-                    Icon(
-                        imageVector = Icons.Filled.PlayArrow,
-                        contentDescription = "Challenge ${encounter.name}",
-                        tint = encounter.school.glowColor,
-                    )
-                } else {
-                    Text(
-                        text = "LV ${encounter.requiredLevel}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = encounter.school.glowColor,
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Filled.PlayArrow,
+                    contentDescription = "Challenge ${boss.name}",
+                    tint = boss.school.glowColor,
+                )
             }
         }
     }

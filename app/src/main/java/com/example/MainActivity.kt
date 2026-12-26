@@ -60,7 +60,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.AuthScreen
-import com.example.auth.linkGoogleAccount
 import com.example.auth.signOutUser
 import com.example.data.SpellCircleRepository
 import com.example.ui.screens.CitadelHomeScreen
@@ -78,7 +77,6 @@ import com.example.viewmodel.UiState
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.launch
@@ -195,16 +193,6 @@ private fun AuthenticatedSpellCircle(
     val feedback by viewModel.feedbackMessage.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
 
-    var isGoogleLinked by remember(currentUserId) {
-        mutableStateOf(
-            Firebase.auth.currentUser?.providerData?.any {
-                it.providerId == GoogleAuthProvider.PROVIDER_ID
-            } == true,
-        )
-    }
-    var isLinkingGoogle by remember { mutableStateOf(false) }
-    var googleLinkMessage by remember { mutableStateOf<String?>(null) }
-
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.CITADEL) }
 
     LaunchedEffect(feedback) {
@@ -220,7 +208,6 @@ private fun AuthenticatedSpellCircle(
             DuelArenaScreen(
                 state = duelState,
                 onSelectCard = viewModel::selectCard,
-                onSelectOpponent = viewModel::selectOpponent,
                 onCastSelected = viewModel::castSelectedSpell,
                 onDiscardSelected = viewModel::discardSelectedCard,
                 onPassTurn = viewModel::passTurn,
@@ -350,31 +337,6 @@ private fun AuthenticatedSpellCircle(
                                     onGoToDeck = { selectedTab = MainTab.DECK },
                                     onUpdateIdentity = viewModel::updateWizardIdentity,
                                     onSignOut = { signOutUser(credentialManager, scope) },
-                                    accountEmail = Firebase.auth.currentUser?.email,
-                                    isGoogleLinked = isGoogleLinked,
-                                    isLinkingGoogle = isLinkingGoogle,
-                                    googleLinkMessage = googleLinkMessage,
-                                    onConnectGoogle = {
-                                        isLinkingGoogle = true
-                                        googleLinkMessage = null
-                                        linkGoogleAccount(
-                                            context = context,
-                                            credentialManager = credentialManager,
-                                            scope = scope,
-                                            onLinked = {
-                                                isGoogleLinked = true
-                                                isLinkingGoogle = false
-                                                googleLinkMessage = "Google account connected."
-                                            },
-                                            onError = { message ->
-                                                isLinkingGoogle = false
-                                                googleLinkMessage = message
-                                            },
-                                            onCancelled = {
-                                                isLinkingGoogle = false
-                                            },
-                                        )
-                                    },
                                 )
                                 MainTab.FRIENDS -> FriendsLobbyScreen(
                                     currentUserId = currentUserId,

@@ -2,6 +2,7 @@
     <string name="app_name">SpellCircle</string>
     <string name="tagline">Arcane Duel Circle</string>
     <string name="auth_subtitle">Master the four schools, build your deck, and duel friends by room code.</string>
+    <string name="sign_in_google">Sign in with Google</string>
     <string name="sign_out">Sign out</string>
     <string name="nav_citadel">Citadel</string>
     <string name="nav_friends">Duels</string>
