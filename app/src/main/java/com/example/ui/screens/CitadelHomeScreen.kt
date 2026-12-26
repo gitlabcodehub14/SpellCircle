@@ -54,8 +54,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.game.School
-import com.example.game.SoloBoss
-import com.example.game.SoloBossCatalog
+import com.example.game.SoloEncounter
+import com.example.game.SoloEncounterCatalog
 import com.example.game.WizardProfile
 import com.example.ui.components.AsyncDrawableImage
 import com.example.ui.components.SchoolBadge
@@ -215,7 +215,7 @@ fun CitadelHomeScreen(
                             Spacer(Modifier.height(10.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(
-                                    onClick = { onStartSoloDuel(SoloBossCatalog.bosses.first().id) },
+                                    onClick = { onStartSoloDuel(SoloEncounterCatalog.encounters.first().id) },
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = BurnishedGold,
@@ -327,10 +327,11 @@ fun CitadelHomeScreen(
                 )
             }
 
-            items(SoloBossCatalog.bosses, key = { it.id }) { boss ->
+            items(SoloEncounterCatalog.encounters, key = { it.id }) { encounter ->
                 BossCard(
-                    boss = boss,
-                    onClick = { onStartSoloDuel(boss.id) },
+                    encounter = encounter,
+                    unlocked = SoloEncounterCatalog.isUnlocked(encounter, profile.level),
+                    onClick = { onStartSoloDuel(encounter.id) },
                 )
             }
 
@@ -465,17 +466,18 @@ private fun StatPillCard(label: String, value: String, modifier: Modifier = Modi
 
 @Composable
 private fun BossCard(
-    boss: SoloBoss,
+    encounter: SoloEncounter,
+    unlocked: Boolean,
     onClick: () -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = TwilightSurface,
-        border = BorderStroke(1.dp, boss.school.primaryColor.copy(alpha = 0.55f)),
+        border = BorderStroke(1.dp, encounter.school.primaryColor.copy(alpha = if (unlocked) 0.55f else 0.25f)),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .testTag("boss_card_${boss.id}"),
+            .clickable(enabled = unlocked, onClick = onClick)
+            .testTag("boss_card_${encounter.id}"),
     ) {
         Row(
             modifier = Modifier
@@ -483,16 +485,17 @@ private fun BossCard(
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (boss.portraitRes != null) {
+            val portraitRes = encounter.portraitRes
+            if (portraitRes != null) {
                 AsyncDrawableImage(
-                    resId = boss.portraitRes,
-                    contentDescription = "${boss.name}, ${boss.title}",
+                    resId = portraitRes,
+                    contentDescription = "${encounter.name}, ${encounter.title}",
                     modifier = Modifier
                         .size(66.dp)
                         .clip(RoundedCornerShape(16.dp)),
                 )
             } else {
-                SchoolEmblemCircle(school = boss.school, size = 66.dp)
+                SchoolEmblemCircle(school = encounter.school, size = 66.dp)
             }
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -501,36 +504,48 @@ private fun BossCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = boss.name,
+                        text = encounter.name,
                         style = MaterialTheme.typography.titleLarge,
                         color = StarlightWhite,
                     )
-                    SchoolBadge(school = boss.school, compact = true)
+                    SchoolBadge(school = encounter.school, compact = true)
                 }
                 Text(
-                    text = boss.title,
+                    text = encounter.title,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MistLavender,
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "${boss.difficulty} • ${boss.maxHp} HP • +${boss.xpReward} XP",
+                    text = if (unlocked) {
+                        "${encounter.enemies.size} monsters • ${encounter.maxHp} HP • +${encounter.xpReward} XP"
+                    } else {
+                        "Unlocks at level ${encounter.requiredLevel} • ${encounter.enemies.size} monsters"
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = BurnishedGold,
+                    color = if (unlocked) BurnishedGold else MistLavender,
                 )
             }
             Box(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(boss.school.containerColor),
+                    .background(encounter.school.containerColor),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = Icons.Filled.PlayArrow,
-                    contentDescription = "Challenge ${boss.name}",
-                    tint = boss.school.glowColor,
-                )
+                if (unlocked) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = "Challenge ${encounter.name}",
+                        tint = encounter.school.glowColor,
+                    )
+                } else {
+                    Text(
+                        text = "LV ${encounter.requiredLevel}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = encounter.school.glowColor,
+                    )
+                }
             }
         }
     }

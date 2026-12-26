@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -359,6 +360,11 @@ fun SpellCardTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val cardScale by animateFloatAsState(
+        targetValue = if (selected) 1.045f else 1f,
+        animationSpec = spring(stiffness = 420f),
+        label = "spell_card_scale",
+    )
     val borderColor = when {
         selected -> BurnishedGold
         affordable -> spell.school.primaryColor.copy(alpha = 0.85f)
@@ -373,6 +379,7 @@ fun SpellCardTile(
             .width(126.dp)
             .height(172.dp)
             .alpha(if (affordable || selected) 1f else 0.56f)
+            .scale(cardScale)
             .clickable(onClick = onClick),
     ) {
         Box(
@@ -423,26 +430,11 @@ fun SpellCardTile(
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(6.dp))
 
-                // School icon medallion
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(spell.school.primaryColor.copy(alpha = 0.2f))
-                        .border(1.5.dp, spell.school.primaryColor.copy(alpha = 0.7f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = spellSchoolIcon(spell.school),
-                        contentDescription = spell.school.displayName,
-                        tint = spell.school.glowColor,
-                        modifier = Modifier.size(26.dp),
-                    )
-                }
+                SpellCardArtwork(spell = spell)
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(6.dp))
 
                 Text(
                     text = spell.name,

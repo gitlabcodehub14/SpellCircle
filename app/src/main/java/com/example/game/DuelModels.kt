@@ -27,7 +27,11 @@ data class WizardProfile(
         get() = School.fromName(school)
 
     val level: Int
-        get() = 1 + (xp / 150L).toInt()
+        get() = 1 + (xp / XP_PER_LEVEL).toInt()
+
+    companion object {
+        const val XP_PER_LEVEL = 150L
+    }
 }
 
 @Keep
@@ -74,6 +78,20 @@ data class SoloBoss(
     @DrawableRes val portraitRes: Int?,
     val deckIds: List<String>,
 )
+
+data class SoloEncounter(
+    val id: String,
+    val name: String,
+    val title: String,
+    val difficulty: String,
+    val xpReward: Int,
+    val requiredLevel: Int,
+    val enemies: List<SoloBoss>,
+) {
+    val school: School get() = enemies.first().school
+    val maxHp: Int get() = enemies.sumOf { it.maxHp }
+    val portraitRes: Int? get() = enemies.first().portraitRes
+}
 
 object SoloBossCatalog {
     val bosses: List<SoloBoss> = listOf(
@@ -122,6 +140,83 @@ object SoloBossCatalog {
 
     fun findById(id: String): SoloBoss =
         bosses.firstOrNull { it.id == id } ?: bosses.first()
+}
+
+object SoloEncounterCatalog {
+    private val rowan = SoloBossCatalog.findById("apprentice_rowan")
+    private val cinder = SoloBossCatalog.findById("pyromancer_cinder")
+    private val vespera = SoloBossCatalog.findById("archmage_vespera")
+    private val frostSentinel = SoloBoss(
+        id = "frost_sentinel",
+        name = "Frost Sentinel",
+        title = "Glacier Guardian",
+        school = School.ICE,
+        maxHp = 420,
+        xpReward = 0,
+        difficulty = "Veteran",
+        portraitRes = null,
+        deckIds = listOf(
+            "frost_beetle", "snow_serpent", "evil_snowman", "frost_giant",
+            "ice_blade", "ice_armor", "tower_shield", "quick_mend",
+        ),
+    )
+
+    val encounters: List<SoloEncounter> = listOf(
+        SoloEncounter(
+            id = "apprentice_rowan",
+            name = "Rowan's Trial",
+            title = "Face one monster",
+            difficulty = "Warm-Up",
+            xpReward = 75,
+            requiredLevel = 1,
+            enemies = listOf(rowan),
+        ),
+        SoloEncounter(
+            id = "ember_duo",
+            name = "Cinder and Rowan",
+            title = "Two monsters, one duel circle",
+            difficulty = "Rising",
+            xpReward = 180,
+            requiredLevel = 3,
+            enemies = listOf(
+                cinder.copy(id = "duo_cinder", maxHp = 420),
+                rowan.copy(id = "duo_rowan", maxHp = 310),
+            ),
+        ),
+        SoloEncounter(
+            id = "archmage_trio",
+            name = "Vespera's Hunt",
+            title = "Three monsters attack together",
+            difficulty = "Veteran",
+            xpReward = 300,
+            requiredLevel = 6,
+            enemies = listOf(
+                vespera.copy(id = "trio_vespera", maxHp = 460),
+                cinder.copy(id = "trio_cinder", maxHp = 400),
+                rowan.copy(id = "trio_rowan", maxHp = 300),
+            ),
+        ),
+        SoloEncounter(
+            id = "fourfold_trial",
+            name = "The Fourfold Trial",
+            title = "Four monsters fight at once",
+            difficulty = "Master",
+            xpReward = 450,
+            requiredLevel = 9,
+            enemies = listOf(
+                vespera.copy(id = "fourfold_vespera", maxHp = 480),
+                cinder.copy(id = "fourfold_cinder", maxHp = 420),
+                rowan.copy(id = "fourfold_rowan", maxHp = 360),
+                frostSentinel,
+            ),
+        ),
+    )
+
+    fun findById(id: String): SoloEncounter =
+        encounters.firstOrNull { it.id == id } ?: encounters.first()
+
+    fun isUnlocked(encounter: SoloEncounter, wizardLevel: Int): Boolean =
+        wizardLevel >= encounter.requiredLevel
 }
 
 data class CombatantState(

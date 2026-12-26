@@ -65,12 +65,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.game.SpellEngine
+import com.example.game.SpellCatalog
+import com.example.game.SpellCard
 import com.example.ui.components.AsyncDrawableImage
 import com.example.ui.components.HangingEffectsRow
 import com.example.ui.components.HpBarMeter
 import com.example.ui.components.PipRow
 import com.example.ui.components.SchoolBadge
 import com.example.ui.components.SpellCardTile
+import com.example.ui.components.SpellCastEffect
 import com.example.ui.theme.ArcaneOutline
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.DamageRed
@@ -87,6 +90,7 @@ import com.example.viewmodel.DuelUiState
 fun DuelArenaScreen(
     state: DuelUiState,
     onSelectCard: (Int) -> Unit,
+    onSelectOpponent: (Int) -> Unit,
     onCastSelected: () -> Unit,
     onDiscardSelected: () -> Unit,
     onPassTurn: () -> Unit,
@@ -98,9 +102,19 @@ fun DuelArenaScreen(
     val clipboard = LocalClipboardManager.current
     var showLeaveConfirm by remember { mutableStateOf(false) }
     var showLog by remember { mutableStateOf(false) }
+    var castingSpell by remember { mutableStateOf<SpellCard?>(null) }
+    val opponents = state.opponents.ifEmpty { listOf(state.opponent) }
+    val opponentPortraits = (state.mode as? ActiveDuelMode.Solo)
+        ?.encounter
+        ?.enemies
+        ?.map { it.portraitRes }
+        ?: listOf(state.opponentPortraitRes)
+    val selectedOpponentPortraitRes = opponentPortraits.getOrNull(state.selectedOpponentIndex)
 
     BackHandler {
-        if (state.status == "victory" || state.status == "defeat") {
+        if (castingSpell != null) {
+            castingSpell = null
+        } else if (state.status == "victory" || state.status == "defeat") {
             onLeaveDuel()
         } else {
             showLeaveConfirm = true
@@ -293,7 +307,7 @@ fun DuelArenaScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             DuelCombatantPortrait(
-                                portraitRes = state.opponentPortraitRes,
+                                portraitRes = selectedOpponentPortraitRes,
                                 school = state.opponent.school,
                                 contentDescription = state.opponent.name,
                             )
@@ -322,10 +336,62 @@ fun DuelArenaScreen(
                         }
                         PipRow(regularPips = state.opponent.regularPips, powerPips = state.opponent.powerPips)
                         HangingEffectsRow(effects = state.opponent.effects)
+                        if (state.mode is ActiveDuelMode.Solo && opponents.size > 1) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = "Choose a target • each surviving monster acts once",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MistLavender,
+                                )
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    itemsIndexed(opponents, key = { index, enemy -> "${enemy.name}_$index" }) { index, enemy ->
+                                        val selected = state.selectedOpponentIndex == index
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = if (selected) enemy.school.containerColor else ObsidianNight.copy(alpha = 0.72f),
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (selected) enemy.school.glowColor else ArcaneOutline,
+                                            ),
+                                            modifier = Modifier
+                                                .width(116.dp)
+                                                .clickable(
+                                                    enabled = enemy.hp > 0 && state.isPlayerTurn && !state.isResolving,
+                                                ) { onSelectOpponent(index) }
+                                                .testTag("target_monster_$index"),
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                Text(
+                                                    text = if (enemy.hp > 0) enemy.name else "${enemy.name} — Defeated",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = if (enemy.hp > 0) StarlightWhite else MistLavender,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = "${enemy.hp} / ${enemy.maxHp} HP",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = enemy.school.glowColor,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
-                Spacer(Modifier.weight(1f))
+                DuelCircleFormation(
+                    player = state.player,
+                    opponents = opponents,
+                    opponentPortraits = opponentPortraits,
+                    selectedOpponentIndex = state.selectedOpponentIndex,
+                    modifier = Modifier.weight(1f),
+                )
 
                 // 2. Center Animated Spell Callout Banner
                 SpellImpactBanner(
@@ -360,8 +426,6 @@ fun DuelArenaScreen(
                         }
                     }
                 }
-
-                Spacer(Modifier.weight(1f))
 
                 // 3. Player Status Strip
                 Surface(
@@ -425,7 +489,7 @@ fun DuelArenaScreen(
                                     Text(
                                         text = when {
                                             state.isResolving -> "Resolving..."
-                                            state.isPlayerTurn -> "YOUR TURN"
+                                            state.isPlayerTurn -> "PLAN YOUR TURN"
                                             else -> "Opponent Turn"
                                         },
                                         style = MaterialTheme.typography.labelSmall,
@@ -503,7 +567,7 @@ fun DuelArenaScreen(
                 ) {
                     OutlinedButton(
                         onClick = onPassTurn,
-                        enabled = state.isPlayerTurn && !state.isResolving,
+                        enabled = state.isPlayerTurn && !state.isResolving && castingSpell == null,
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, ArcaneOutline),
                         modifier = Modifier
@@ -517,7 +581,7 @@ fun DuelArenaScreen(
 
                     OutlinedButton(
                         onClick = onDiscardSelected,
-                        enabled = selectedCard != null && state.isPlayerTurn && !state.isResolving,
+                        enabled = selectedCard != null && state.isPlayerTurn && !state.isResolving && castingSpell == null,
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, ArcaneOutline),
                         modifier = Modifier
@@ -528,8 +592,8 @@ fun DuelArenaScreen(
                     }
 
                     Button(
-                        onClick = onCastSelected,
-                        enabled = canCastSelected,
+                        onClick = { castingSpell = selectedCard },
+                        enabled = canCastSelected && castingSpell == null,
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = BurnishedGold,
@@ -543,7 +607,11 @@ fun DuelArenaScreen(
                         Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = selectedCard?.let { "Cast ${it.name}" } ?: stringResource(R.string.cast_spell),
+                            text = when {
+                                castingSpell != null -> "Casting..."
+                                selectedCard != null -> "Cast ${selectedCard.name}"
+                                else -> stringResource(R.string.cast_spell)
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -552,6 +620,35 @@ fun DuelArenaScreen(
             }
         }
 
+        if (state.status != "waiting") {
+            val castSpell = remember(state.lastBannerText) {
+                SpellCatalog.findMentionedSpell(state.lastBannerText)
+            }
+            SpellCastEffect(
+                spell = castSpell,
+                actionType = state.lastBannerType,
+                animationKey = "${state.round}:${state.lastBannerType}:${state.lastBannerText}",
+                isPlayerCaster = isPlayerCastAction(state.lastBannerText, state.player.name),
+            )
+            FloatingCombatResult(
+                actionText = state.lastBannerText,
+                actionType = state.lastBannerType,
+                animationKey = "${state.round}:${state.lastBannerType}:${state.lastBannerText}",
+                isPlayerCaster = isPlayerCastAction(state.lastBannerText, state.player.name),
+            )
+        }
+
+        castingSpell?.let { spell ->
+            CastingSpellSpotlight(
+                spell = spell,
+                school = state.player.school,
+                animationKey = "${state.round}:${spell.id}",
+                onAnimationFinished = {
+                    onCastSelected()
+                    castingSpell = null
+                },
+            )
+        }
         // Victory / Defeat Overlay
         if (state.status == "victory" || state.status == "defeat") {
             val won = state.status == "victory"
@@ -607,7 +704,7 @@ fun DuelArenaScreen(
                         Spacer(Modifier.height(4.dp))
                         if (state.mode is ActiveDuelMode.Solo) {
                             Button(
-                                onClick = { onRematchSolo(state.mode.boss.id) },
+                                onClick = { onRematchSolo(state.mode.encounter.id) },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = BurnishedGold,
                                     contentColor = ObsidianNight,
@@ -620,6 +717,7 @@ fun DuelArenaScreen(
                                 Text(stringResource(R.string.rematch))
                             }
                         }
+
                         OutlinedButton(
                             onClick = onLeaveDuel,
                             modifier = Modifier
@@ -630,6 +728,7 @@ fun DuelArenaScreen(
                             Text(stringResource(R.string.return_citadel), color = StarlightWhite)
                         }
                     }
+
                 }
             }
         }
@@ -668,3 +767,11 @@ fun DuelArenaScreen(
         )
     }
 }
+
+private fun isPlayerCastAction(actionText: String, playerName: String): Boolean =
+    listOf(
+        "$playerName cast ",
+        "$playerName raised ",
+        "$playerName placed ",
+        "$playerName's ",
+    ).any { prefix -> actionText.startsWith(prefix) }

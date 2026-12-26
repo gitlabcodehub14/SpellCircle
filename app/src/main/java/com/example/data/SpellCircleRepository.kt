@@ -127,13 +127,18 @@ class SpellCircleRepository(
         }
     }
 
-    suspend fun saveDeck(userId: String, deckCardIds: List<String>): Result<Unit> {
+    suspend fun saveDeck(userId: String, deckCardIds: List<String>, wizardLevel: Int): Result<Unit> {
         val path = "users/$userId"
         return try {
             val uid = requireUserId()
             check(uid == userId) { "Signed-in user changed." }
             require(deckCardIds.size in SpellCatalog.MIN_DECK_SIZE..SpellCatalog.MAX_DECK_SIZE) {
                 "Deck must hold ${SpellCatalog.MIN_DECK_SIZE} to ${SpellCatalog.MAX_DECK_SIZE} spells."
+            }
+            require(deckCardIds.all { cardId ->
+                SpellCatalog.findById(cardId)?.let { SpellCatalog.isUnlocked(it, wizardLevel) } == true
+            }) {
+                "Deck contains unknown or level-locked spells."
             }
             db.collection("users").document(userId).update(
                 mapOf(

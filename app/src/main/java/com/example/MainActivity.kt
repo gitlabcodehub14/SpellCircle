@@ -220,6 +220,7 @@ private fun AuthenticatedSpellCircle(
             DuelArenaScreen(
                 state = duelState,
                 onSelectCard = viewModel::selectCard,
+                onSelectOpponent = viewModel::selectOpponent,
                 onCastSelected = viewModel::castSelectedSpell,
                 onDiscardSelected = viewModel::discardSelectedCard,
                 onPassTurn = viewModel::passTurn,
