@@ -376,8 +376,8 @@ fun SpellCardTile(
         border = BorderStroke(if (selected) 2.5.dp else 1.5.dp, borderColor),
         tonalElevation = if (selected) 8.dp else 2.dp,
         modifier = modifier
-            .width(126.dp)
-            .height(172.dp)
+            .width(84.dp)
+            .height(112.dp)
             .alpha(if (affordable || selected) 1f else 0.56f)
             .scale(cardScale)
             .clickable(onClick = onClick),
@@ -390,7 +390,7 @@ fun SpellCardTile(
                         listOf(spell.school.containerColor, ObsidianNight.copy(alpha = 0.94f))
                     )
                 )
-                .padding(10.dp),
+                .padding(6.dp),
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -404,7 +404,7 @@ fun SpellCardTile(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(26.dp)
+                            .size(20.dp)
                             .clip(CircleShape)
                             .background(if (affordable) BurnishedGold else PipEmpty)
                             .border(1.dp, StarlightWhite.copy(alpha = 0.6f), CircleShape),
@@ -430,18 +430,18 @@ fun SpellCardTile(
                     }
                 }
 
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(2.dp))
 
-                SpellCardArtwork(spell = spell)
+                SpellCardArtwork(spell = spell, artSize = 26.dp)
 
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(2.dp))
 
                 Text(
                     text = spell.name,
                     style = MaterialTheme.typography.labelMedium,
                     color = StarlightWhite,
                     textAlign = TextAlign.Center,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
 
@@ -454,7 +454,7 @@ fun SpellCardTile(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 2.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -462,9 +462,9 @@ fun SpellCardTile(
                             imageVector = spellCategoryIcon(spell.category),
                             contentDescription = null,
                             tint = spell.school.glowColor,
-                            modifier = Modifier.size(12.dp),
+                            modifier = Modifier.size(10.dp),
                         )
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(2.dp))
                         Text(
                             text = spell.statSummary(),
                             style = MaterialTheme.typography.labelSmall,
@@ -474,7 +474,7 @@ fun SpellCardTile(
                     }
                 }
 
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(1.dp))
                 Text(
                     text = spell.school.displayName.uppercase(),
                     style = MaterialTheme.typography.labelSmall,

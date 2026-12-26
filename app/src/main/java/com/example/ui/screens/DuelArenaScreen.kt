@@ -32,10 +32,13 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.HourglassTop
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -51,6 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,7 +105,7 @@ fun DuelArenaScreen(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var showLeaveConfirm by remember { mutableStateOf(false) }
-    var showLog by remember { mutableStateOf(false) }
+    var expandedDrawer by rememberSaveable { mutableStateOf<String?>(null) }
     var castingSpell by remember { mutableStateOf<SpellCard?>(null) }
     val opponents = state.opponents.ifEmpty { listOf(state.opponent) }
     val opponentPortraits = (state.mode as? ActiveDuelMode.Solo)
@@ -114,6 +118,8 @@ fun DuelArenaScreen(
     BackHandler {
         if (castingSpell != null) {
             castingSpell = null
+        } else if (expandedDrawer != null) {
+            expandedDrawer = null
         } else if (state.status == "victory" || state.status == "defeat") {
             onLeaveDuel()
         } else {
@@ -193,7 +199,9 @@ fun DuelArenaScreen(
                 }
 
                 IconButton(
-                    onClick = { showLog = !showLog },
+                    onClick = {
+                        expandedDrawer = if (expandedDrawer == "log") null else "log"
+                    },
                     modifier = Modifier.testTag("toggle_combat_log_button"),
                 ) {
                     Icon(
@@ -202,6 +210,50 @@ fun DuelArenaScreen(
                         tint = StarlightWhite,
                     )
                 }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                ArenaDrawerToggle(
+                    label = "Rival",
+                    selected = expandedDrawer == "opponent",
+                    icon = Icons.Filled.Groups,
+                    onClick = {
+                        expandedDrawer = if (expandedDrawer == "opponent") null else "opponent"
+                    },
+                    modifier = Modifier.weight(1f).testTag("toggle_opponent_drawer"),
+                )
+                ArenaDrawerToggle(
+                    label = "Wizard",
+                    selected = expandedDrawer == "player",
+                    icon = Icons.Filled.Person,
+                    onClick = {
+                        expandedDrawer = if (expandedDrawer == "player") null else "player"
+                    },
+                    modifier = Modifier.weight(1f).testTag("toggle_player_drawer"),
+                )
+                ArenaDrawerToggle(
+                    label = "Cards",
+                    selected = expandedDrawer == "hand",
+                    icon = Icons.Filled.Style,
+                    onClick = {
+                        expandedDrawer = if (expandedDrawer == "hand") null else "hand"
+                    },
+                    modifier = Modifier.weight(1f).testTag("toggle_hand_drawer"),
+                )
+                ArenaDrawerToggle(
+                    label = "Log",
+                    selected = expandedDrawer == "log",
+                    icon = Icons.Filled.History,
+                    onClick = {
+                        expandedDrawer = if (expandedDrawer == "log") null else "log"
+                    },
+                    modifier = Modifier.weight(1f).testTag("toggle_log_drawer"),
+                )
             }
 
             if (state.status == "waiting" && state.mode is ActiveDuelMode.Online) {
@@ -287,95 +339,96 @@ fun DuelArenaScreen(
                                 Text("Share")
                             }
                         }
+                        }
                     }
-                }
                 Spacer(Modifier.weight(1f))
             } else {
                 // Active Duel Layout
-                // 1. Opponent Card
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = TwilightSurface.copy(alpha = 0.88f),
-                    border = BorderStroke(1.5.dp, state.opponent.school.primaryColor.copy(alpha = 0.65f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                AnimatedVisibility(visible = expandedDrawer == "opponent") {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = TwilightSurface.copy(alpha = 0.88f),
+                        border = BorderStroke(1.5.dp, state.opponent.school.primaryColor.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp),
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            DuelCombatantPortrait(
-                                portraitRes = selectedOpponentPortraitRes,
-                                school = state.opponent.school,
-                                contentDescription = state.opponent.name,
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Text(
-                                        text = state.opponent.name,
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = StarlightWhite,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                DuelCombatantPortrait(
+                                    portraitRes = selectedOpponentPortraitRes,
+                                    school = state.opponent.school,
+                                    contentDescription = state.opponent.name,
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = state.opponent.name,
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = StarlightWhite,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        SchoolBadge(school = state.opponent.school, compact = true)
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    HpBarMeter(
+                                        hp = state.opponent.hp,
+                                        maxHp = state.opponent.maxHp,
+                                        accentColor = state.opponent.school.primaryColor,
                                     )
-                                    SchoolBadge(school = state.opponent.school, compact = true)
                                 }
-                                Spacer(Modifier.height(4.dp))
-                                HpBarMeter(
-                                    hp = state.opponent.hp,
-                                    maxHp = state.opponent.maxHp,
-                                    accentColor = state.opponent.school.primaryColor,
-                                )
                             }
-                        }
-                        PipRow(regularPips = state.opponent.regularPips, powerPips = state.opponent.powerPips)
-                        HangingEffectsRow(effects = state.opponent.effects)
-                        if (state.mode is ActiveDuelMode.Solo && opponents.size > 1) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = "Choose a target • each surviving monster acts once",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MistLavender,
-                                )
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    itemsIndexed(opponents, key = { index, enemy -> "${enemy.name}_$index" }) { index, enemy ->
-                                        val selected = state.selectedOpponentIndex == index
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = if (selected) enemy.school.containerColor else ObsidianNight.copy(alpha = 0.72f),
-                                            border = BorderStroke(
-                                                1.dp,
-                                                if (selected) enemy.school.glowColor else ArcaneOutline,
-                                            ),
-                                            modifier = Modifier
-                                                .width(116.dp)
-                                                .clickable(
-                                                    enabled = enemy.hp > 0 && state.isPlayerTurn && !state.isResolving,
-                                                ) { onSelectOpponent(index) }
-                                                .testTag("target_monster_$index"),
-                                        ) {
-                                            Column(
-                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
-                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            PipRow(regularPips = state.opponent.regularPips, powerPips = state.opponent.powerPips)
+                            HangingEffectsRow(effects = state.opponent.effects)
+                            if (state.mode is ActiveDuelMode.Solo && opponents.size > 1) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "Choose a target • each surviving monster acts once",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MistLavender,
+                                    )
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        itemsIndexed(opponents, key = { index, enemy -> "${enemy.name}_$index" }) { index, enemy ->
+                                            val selected = state.selectedOpponentIndex == index
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = if (selected) enemy.school.containerColor else ObsidianNight.copy(alpha = 0.72f),
+                                                border = BorderStroke(
+                                                    1.dp,
+                                                    if (selected) enemy.school.glowColor else ArcaneOutline,
+                                                ),
+                                                modifier = Modifier
+                                                    .width(116.dp)
+                                                    .clickable(
+                                                        enabled = enemy.hp > 0 && state.isPlayerTurn && !state.isResolving,
+                                                    ) { onSelectOpponent(index) }
+                                                    .testTag("target_monster_$index"),
                                             ) {
-                                                Text(
-                                                    text = if (enemy.hp > 0) enemy.name else "${enemy.name} — Defeated",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = if (enemy.hp > 0) StarlightWhite else MistLavender,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                Text(
-                                                    text = "${enemy.hp} / ${enemy.maxHp} HP",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = enemy.school.glowColor,
-                                                )
+                                                Column(
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                ) {
+                                                    Text(
+                                                        text = if (enemy.hp > 0) enemy.name else "${enemy.name} — Defeated",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = if (enemy.hp > 0) StarlightWhite else MistLavender,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Text(
+                                                        text = "${enemy.hp} / ${enemy.maxHp} HP",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = enemy.school.glowColor,
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -401,7 +454,7 @@ fun DuelArenaScreen(
                     modifier = Modifier.padding(horizontal = 18.dp),
                 )
 
-                AnimatedVisibility(visible = showLog) {
+                AnimatedVisibility(visible = expandedDrawer == "log") {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = TwilightSurface.copy(alpha = 0.94f),
@@ -427,194 +480,201 @@ fun DuelArenaScreen(
                     }
                 }
 
-                // 3. Player Status Strip
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = TwilightSurface.copy(alpha = 0.92f),
-                    border = BorderStroke(
-                        width = if (state.isPlayerTurn) 1.5.dp else 1.dp,
-                        color = if (state.isPlayerTurn) BurnishedGold else ArcaneOutline,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                DuelCombatantPortrait(
-                                    portraitRes = null,
-                                    school = state.player.school,
-                                    contentDescription = state.player.name,
-                                    portraitSize = 38.dp,
-                                )
-                                Text(
-                                    text = state.player.name,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = StarlightWhite,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                SchoolBadge(school = state.player.school, compact = true)
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = if (state.isPlayerTurn) BurnishedGold.copy(alpha = 0.22f) else ArcaneOutline.copy(alpha = 0.35f),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    if (!state.isPlayerTurn) {
-                                        Icon(
-                                            imageVector = Icons.Filled.HourglassTop,
-                                            contentDescription = null,
-                                            tint = MistLavender,
-                                            modifier = Modifier.size(12.dp),
-                                        )
-                                    }
-                                    Text(
-                                        text = when {
-                                            state.isResolving -> "Resolving..."
-                                            state.isPlayerTurn -> "PLAN YOUR TURN"
-                                            else -> "Opponent Turn"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (state.isPlayerTurn) BurnishedGold else MistLavender,
-                                    )
-                                }
-                            }
-                        }
-
-                        HpBarMeter(
-                            hp = state.player.hp,
-                            maxHp = state.player.maxHp,
-                            accentColor = state.player.school.primaryColor,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            PipRow(regularPips = state.player.regularPips, powerPips = state.player.powerPips)
-                            Text(
-                                text = "Deck: ${state.drawPileCount}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MistLavender,
-                            )
-                        }
-                        HangingEffectsRow(effects = state.player.effects)
-                    }
-                }
-
-                Spacer(Modifier.height(10.dp))
-
-                // 4. Interactive Hand Fan
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    itemsIndexed(state.hand, key = { idx, card -> "${idx}_${card.id}" }) { index, card ->
-                        val affordable = SpellEngine.canAfford(
-                            wizardSchool = state.player.school,
-                            regularPips = state.player.regularPips,
-                            powerPips = state.player.powerPips,
-                            spell = card,
-                        )
-                        SpellCardTile(
-                            spell = card,
-                            affordable = affordable,
-                            selected = state.selectedCardIndex == index,
-                            onClick = { onSelectCard(index) },
-                            modifier = Modifier.testTag("hand_card_$index"),
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(10.dp))
-
-                // 5. Action Bar: Cast / Discard / Pass
-                val selectedCard = state.selectedCardIndex?.let { state.hand.getOrNull(it) }
-                val canCastSelected = selectedCard != null &&
-                    state.isPlayerTurn &&
-                    !state.isResolving &&
-                    SpellEngine.canAfford(
-                        state.player.school,
-                        state.player.regularPips,
-                        state.player.powerPips,
-                        selectedCard,
-                    )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = onPassTurn,
-                        enabled = state.isPlayerTurn && !state.isResolving && castingSpell == null,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, ArcaneOutline),
-                        modifier = Modifier
-                            .height(50.dp)
-                            .testTag("pass_turn_button"),
-                    ) {
-                        Icon(Icons.Filled.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.pass_turn))
-                    }
-
-                    OutlinedButton(
-                        onClick = onDiscardSelected,
-                        enabled = selectedCard != null && state.isPlayerTurn && !state.isResolving && castingSpell == null,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, ArcaneOutline),
-                        modifier = Modifier
-                            .height(50.dp)
-                            .testTag("discard_card_button"),
-                    ) {
-                        Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                    }
-
-                    Button(
-                        onClick = { castingSpell = selectedCard },
-                        enabled = canCastSelected && castingSpell == null,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = BurnishedGold,
-                            contentColor = ObsidianNight,
+                AnimatedVisibility(visible = expandedDrawer == "player") {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = TwilightSurface.copy(alpha = 0.92f),
+                        border = BorderStroke(
+                            width = if (state.isPlayerTurn) 1.5.dp else 1.dp,
+                            color = if (state.isPlayerTurn) BurnishedGold else ArcaneOutline,
                         ),
                         modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp)
-                            .testTag("cast_spell_button"),
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp),
                     ) {
-                        Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    DuelCombatantPortrait(
+                                        portraitRes = null,
+                                        school = state.player.school,
+                                        contentDescription = state.player.name,
+                                        portraitSize = 38.dp,
+                                    )
+                                    Text(
+                                        text = state.player.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = StarlightWhite,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    SchoolBadge(school = state.player.school, compact = true)
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = if (state.isPlayerTurn) BurnishedGold.copy(alpha = 0.22f) else ArcaneOutline.copy(alpha = 0.35f),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        if (!state.isPlayerTurn) {
+                                            Icon(
+                                                imageVector = Icons.Filled.HourglassTop,
+                                                contentDescription = null,
+                                                tint = MistLavender,
+                                                modifier = Modifier.size(12.dp),
+                                            )
+                                        }
+                                        Text(
+                                            text = when {
+                                                state.isResolving -> "Resolving..."
+                                                state.isPlayerTurn -> "PLAN YOUR TURN"
+                                                else -> "Opponent Turn"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (state.isPlayerTurn) BurnishedGold else MistLavender,
+                                        )
+                                    }
+                                }
+                            }
+
+                            HpBarMeter(
+                                hp = state.player.hp,
+                                maxHp = state.player.maxHp,
+                                accentColor = state.player.school.primaryColor,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                PipRow(regularPips = state.player.regularPips, powerPips = state.player.powerPips)
+                                Text(
+                                    text = "Deck: ${state.drawPileCount}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MistLavender,
+                                )
+                            }
+                            HangingEffectsRow(effects = state.player.effects)
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = expandedDrawer == "hand") {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = when {
-                                castingSpell != null -> "Casting..."
-                                selectedCard != null -> "Cast ${selectedCard.name}"
-                                else -> stringResource(R.string.cast_spell)
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            text = "SPELL HAND • ${state.hand.size} CARDS",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MistLavender,
+                            modifier = Modifier.padding(start = 14.dp),
                         )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            itemsIndexed(state.hand, key = { idx, card -> "${idx}_${card.id}" }) { index, card ->
+                                val affordable = SpellEngine.canAfford(
+                                    wizardSchool = state.player.school,
+                                    regularPips = state.player.regularPips,
+                                    powerPips = state.player.powerPips,
+                                    spell = card,
+                                )
+                                SpellCardTile(
+                                    spell = card,
+                                    affordable = affordable,
+                                    selected = state.selectedCardIndex == index,
+                                    onClick = { onSelectCard(index) },
+                                    modifier = Modifier.testTag("hand_card_$index"),
+                                )
+                            }
+                        }
+                        val selectedCard = state.selectedCardIndex?.let { state.hand.getOrNull(it) }
+                        val canCastSelected = selectedCard != null &&
+                            state.isPlayerTurn &&
+                            !state.isResolving &&
+                            SpellEngine.canAfford(
+                                state.player.school,
+                                state.player.regularPips,
+                                state.player.powerPips,
+                                selectedCard,
+                            )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = onPassTurn,
+                                enabled = state.isPlayerTurn && !state.isResolving && castingSpell == null,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, ArcaneOutline),
+                                modifier = Modifier
+                                    .height(46.dp)
+                                    .testTag("pass_turn_button"),
+                            ) {
+                                Icon(Icons.Filled.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(R.string.pass_turn))
+                            }
+
+                            OutlinedButton(
+                                onClick = onDiscardSelected,
+                                enabled = selectedCard != null && state.isPlayerTurn && !state.isResolving && castingSpell == null,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, ArcaneOutline),
+                                modifier = Modifier
+                                    .height(46.dp)
+                                    .testTag("discard_card_button"),
+                            ) {
+                                Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
+
+                            Button(
+                                onClick = {
+                                    castingSpell = selectedCard
+                                    expandedDrawer = null
+                                },
+                                enabled = canCastSelected && castingSpell == null,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = BurnishedGold,
+                                    contentColor = ObsidianNight,
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(46.dp)
+                                    .testTag("cast_spell_button"),
+                            ) {
+                                Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = when {
+                                        castingSpell != null -> "Casting..."
+                                        selectedCard != null -> "Cast ${selectedCard.name}"
+                                        else -> stringResource(R.string.cast_spell)
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -775,3 +835,41 @@ private fun isPlayerCastAction(actionText: String, playerName: String): Boolean 
         "$playerName placed ",
         "$playerName's ",
     ).any { prefix -> actionText.startsWith(prefix) }
+
+@Composable
+private fun ArenaDrawerToggle(
+    label: String,
+    selected: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) BurnishedGold.copy(alpha = 0.2f) else TwilightSurface.copy(alpha = 0.82f),
+        border = BorderStroke(1.dp, if (selected) BurnishedGold else ArcaneOutline.copy(alpha = 0.7f)),
+        modifier = modifier
+            .height(38.dp)
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) BurnishedGold else MistLavender,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(Modifier.width(3.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selected) BurnishedGold else MistLavender,
+                maxLines = 1,
+            )
+        }
+    }
+}
