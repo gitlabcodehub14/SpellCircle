@@ -44,8 +44,21 @@ val LifePrimary = Color(0xFF34D399)
 val LifeGlow = Color(0xFFA7F3D0)
 val LifeContainer = Color(0xFF103026)
 
-val UniversalAccent = Color(0xFFF4C95D)
-val UniversalContainer = Color(0xFF332914)
+// Spiritual Triad & Balance Hub Palettes
+val MythPrimary = Color(0xFFF59E0B)
+val MythGlow = Color(0xFFFDE68A)
+val MythContainer = Color(0xFF362408)
+
+val DeathPrimary = Color(0xFFA1A1AA)
+val DeathGlow = Color(0xFFE9D5FF)
+val DeathContainer = Color(0xFF211B2E)
+
+val BalancePrimary = Color(0xFFD4A373)
+val BalanceGlow = Color(0xFFFAEDCD)
+val BalanceContainer = Color(0xFF302419)
+
+val UniversalAccent = BalancePrimary
+val UniversalContainer = BalanceContainer
 
 // Semantic Combat Status
 val DamageRed = Color(0xFFFF5A5F)

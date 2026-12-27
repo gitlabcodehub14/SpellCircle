@@ -10,27 +10,61 @@ data class DuelStatsDelta(
     val reactions: Int = 0,
     val meltShatter: Int = 0,
     val electroReactions: Int = 0,
+    val spiritualReactions: Int = 0,
     val timeEchoes: Int = 0,
     val aoeCasts: Int = 0,
     val buffedHits: Int = 0,
     val crits: Int = 0,
     val heals: Int = 0,
+    val masteryPyro: Int = 0,
+    val masteryCryo: Int = 0,
+    val masteryElectro: Int = 0,
+    val masteryChrono: Int = 0,
+    val masteryMyth: Int = 0,
+    val masteryNecro: Int = 0,
+    val masteryArcane: Int = 0,
 ) {
+    val totalMastery: Int
+        get() = masteryPyro + masteryCryo + masteryElectro + masteryChrono +
+            masteryMyth + masteryNecro + masteryArcane
+
+    fun addMastery(school: SpellSchool, points: Int): DuelStatsDelta {
+        if (points <= 0) return this
+        return when (school) {
+            SpellSchool.PYROMANCY -> copy(masteryPyro = masteryPyro + points)
+            SpellSchool.CRYOMANCY -> copy(masteryCryo = masteryCryo + points)
+            SpellSchool.ELECTROMANCY -> copy(masteryElectro = masteryElectro + points)
+            SpellSchool.CHRONOMANCY -> copy(masteryChrono = masteryChrono + points)
+            SpellSchool.MYTHOMANCY -> copy(masteryMyth = masteryMyth + points)
+            SpellSchool.NECROMANCY -> copy(masteryNecro = masteryNecro + points)
+            SpellSchool.ARCANE -> copy(masteryArcane = masteryArcane + points)
+        }
+    }
+
     fun toMap(): Map<String, Int> = buildMap {
         if (wins > 0) put(CounterKeys.WINS, wins)
         if (reactions > 0) put(CounterKeys.REACTIONS, reactions)
         if (meltShatter > 0) put(CounterKeys.MELT_SHATTER, meltShatter)
         if (electroReactions > 0) put(CounterKeys.ELECTRO_REACTIONS, electroReactions)
+        if (spiritualReactions > 0) put(CounterKeys.SPIRITUAL_REACTIONS, spiritualReactions)
         if (timeEchoes > 0) put(CounterKeys.TIME_ECHOES, timeEchoes)
         if (aoeCasts > 0) put(CounterKeys.AOE_CASTS, aoeCasts)
         if (buffedHits > 0) put(CounterKeys.BUFFED_HITS, buffedHits)
         if (crits > 0) put(CounterKeys.CRITS, crits)
         if (heals > 0) put(CounterKeys.HEALS, heals)
+        if (masteryPyro > 0) put(CounterKeys.MASTERY_PYROMANCY, masteryPyro)
+        if (masteryCryo > 0) put(CounterKeys.MASTERY_CRYOMANCY, masteryCryo)
+        if (masteryElectro > 0) put(CounterKeys.MASTERY_ELECTROMANCY, masteryElectro)
+        if (masteryChrono > 0) put(CounterKeys.MASTERY_CHRONOMANCY, masteryChrono)
+        if (masteryMyth > 0) put(CounterKeys.MASTERY_MYTHOMANCY, masteryMyth)
+        if (masteryNecro > 0) put(CounterKeys.MASTERY_NECROMANCY, masteryNecro)
+        if (masteryArcane > 0) put(CounterKeys.MASTERY_ARCANE, masteryArcane)
     }
 
     val hasAnyActivity: Boolean
         get() = wins > 0 || reactions > 0 || meltShatter > 0 || electroReactions > 0 ||
-            timeEchoes > 0 || aoeCasts > 0 || buffedHits > 0 || crits > 0 || heals > 0
+            spiritualReactions > 0 || timeEchoes > 0 || aoeCasts > 0 || buffedHits > 0 ||
+            crits > 0 || heals > 0 || totalMastery > 0
 }
 
 object CounterKeys {
@@ -38,12 +72,20 @@ object CounterKeys {
     const val REACTIONS = "reactions"
     const val MELT_SHATTER = "melt_shatter"
     const val ELECTRO_REACTIONS = "electro_reactions"
+    const val SPIRITUAL_REACTIONS = "spiritual_reactions"
     const val TIME_ECHOES = "time_echoes"
     const val AOE_CASTS = "aoe_casts"
     const val BUFFED_HITS = "buffed_hits"
     const val CRITS = "crits"
     const val HEALS = "heals"
     const val UPGRADES = "upgrades"
+    const val MASTERY_PYROMANCY = "mastery_pyro"
+    const val MASTERY_CRYOMANCY = "mastery_cryo"
+    const val MASTERY_ELECTROMANCY = "mastery_electro"
+    const val MASTERY_CHRONOMANCY = "mastery_chrono"
+    const val MASTERY_MYTHOMANCY = "mastery_myth"
+    const val MASTERY_NECROMANCY = "mastery_necro"
+    const val MASTERY_ARCANE = "mastery_arcane"
 
     fun todayUtc(): String {
         val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
@@ -64,7 +106,7 @@ object CounterKeys {
         map.entries
             .filter { it.value > 0 }
             .sortedBy { it.key }
-            .take(24)
+            .take(32)
             .map { "${it.key}:${it.value}" }
 
     fun mergeAdd(base: Map<String, Int>, delta: Map<String, Int>): Map<String, Int> {
@@ -92,8 +134,8 @@ object DailyQuestCatalog {
     private val pool: List<DailyQuestDef> = listOf(
         DailyQuestDef(
             id = "dq_reactions_2",
-            title = "Arcane Chemist",
-            description = "Trigger 2 Elemental Reactions in duels.",
+            title = "Circle Chemist",
+            description = "Trigger 2 Combat Triangle Reactions in duels.",
             counterKey = CounterKeys.REACTIONS,
             target = 2,
             shardReward = 65,
@@ -116,6 +158,15 @@ object DailyQuestCatalog {
             target = 1,
             shardReward = 60,
             xpReward = 55,
+        ),
+        DailyQuestDef(
+            id = "dq_spiritual_combo",
+            title = "Spiritual Convergence",
+            description = "Trigger Purify, Soul Rend, Blight, or Shattered Will.",
+            counterKey = CounterKeys.SPIRITUAL_REACTIONS,
+            target = 1,
+            shardReward = 65,
+            xpReward = 60,
         ),
         DailyQuestDef(
             id = "dq_aoe_3",
@@ -147,7 +198,7 @@ object DailyQuestCatalog {
         DailyQuestDef(
             id = "dq_time_echo",
             title = "Temporal Ripple",
-            description = "Trigger Time Echo once using Chronomancy.",
+            description = "Trigger Time Echo or Equilibrium once.",
             counterKey = CounterKeys.TIME_ECHOES,
             target = 1,
             shardReward = 65,
@@ -164,22 +215,16 @@ object DailyQuestCatalog {
         ),
     )
 
-    /**
-     * Deterministically returns 4 varied daily quests for the given UTC date.
-     * Always includes Reaction, AOE, Combo, and Victory quests.
-     */
     fun questsForDate(dateKey: String = CounterKeys.todayUtc()): List<DailyQuestDef> {
         val daySeed = dateKey.hashCode().let { if (it == Int.MIN_VALUE) 0 else kotlin.math.abs(it) }
         val chosen = mutableListOf<DailyQuestDef>()
-        // Slot 1: always a reaction quest
-        val reactions = pool.filter { it.id in listOf("dq_reactions_2", "dq_melt_shatter", "dq_electro_combo", "dq_time_echo") }
+        val reactions = pool.filter {
+            it.id in listOf("dq_reactions_2", "dq_melt_shatter", "dq_electro_combo", "dq_spiritual_combo", "dq_time_echo")
+        }
         chosen += reactions[daySeed % reactions.size]
-        // Slot 2: AOE quest
         chosen += pool.first { it.id == "dq_aoe_3" }
-        // Slot 3: Combo / precision quest
         val combos = pool.filter { it.id in listOf("dq_buffed_2", "dq_crits_2") }
         chosen += combos[(daySeed / 3) % combos.size]
-        // Slot 4: Win quest
         chosen += pool.first { it.id == "dq_win_2" }
         return chosen
     }
@@ -209,8 +254,8 @@ object AchievementCatalog {
         ),
         AchievementDef(
             id = "ach_alchemist",
-            title = "Elemental Alchemist",
-            description = "Trigger 3 Elemental Reactions across duels.",
+            title = "Circle Alchemist",
+            description = "Trigger 3 Elemental or Spiritual Reactions across duels.",
             counterKey = CounterKeys.REACTIONS,
             target = 3,
             shardReward = 95,
@@ -255,9 +300,9 @@ object AchievementCatalog {
         AchievementDef(
             id = "ach_spire_3",
             title = "Spire Climber",
-            description = "Clear Campaign Stage III (Tempest Belfry).",
+            description = "Clear Campaign Stage IV (Hourglass Sanctum).",
             counterKey = "soloCleared",
-            target = 3,
+            target = 4,
             shardReward = 140,
             xpReward = 140,
             usesSoloCleared = true,
@@ -265,11 +310,11 @@ object AchievementCatalog {
         AchievementDef(
             id = "ach_grand_archon",
             title = "Grand Archon",
-            description = "Conquer all 5 Campaign Stages.",
+            description = "Conquer all 8 Campaign Stages across every school.",
             counterKey = "soloCleared",
-            target = 5,
-            shardReward = 250,
-            xpReward = 250,
+            target = 8,
+            shardReward = 300,
+            xpReward = 300,
             usesSoloCleared = true,
         ),
     )

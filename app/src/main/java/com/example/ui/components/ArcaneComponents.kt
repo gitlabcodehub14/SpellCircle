@@ -26,14 +26,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Balance
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -59,6 +64,7 @@ import coil.compose.AsyncImage
 import com.example.game.CardPerk
 import com.example.game.EffectKind
 import com.example.game.HangingEffect
+import com.example.game.MatchupKind
 import com.example.game.School
 import com.example.game.SpellCard
 import com.example.game.SpellCategory
@@ -85,6 +91,9 @@ fun schoolIcon(school: School): ImageVector = when (school) {
     School.ELECTROMANCY -> Icons.Filled.Bolt
     School.CRYOMANCY -> Icons.Filled.AcUnit
     School.CHRONOMANCY -> Icons.Filled.Schedule
+    School.MYTHOMANCY -> Icons.Filled.Visibility
+    School.NECROMANCY -> Icons.Filled.DarkMode
+    School.ARCANE -> Icons.Filled.Balance
 }
 
 fun spellSchoolIcon(school: SpellSchool): ImageVector = when (school) {
@@ -92,7 +101,9 @@ fun spellSchoolIcon(school: SpellSchool): ImageVector = when (school) {
     SpellSchool.ELECTROMANCY -> Icons.Filled.Bolt
     SpellSchool.CRYOMANCY -> Icons.Filled.AcUnit
     SpellSchool.CHRONOMANCY -> Icons.Filled.Schedule
-    SpellSchool.UNIVERSAL -> Icons.Filled.AutoAwesome
+    SpellSchool.MYTHOMANCY -> Icons.Filled.Visibility
+    SpellSchool.NECROMANCY -> Icons.Filled.DarkMode
+    SpellSchool.ARCANE -> Icons.Filled.Balance
 }
 
 fun spellCategoryIcon(category: SpellCategory): ImageVector = when (category) {
@@ -102,6 +113,8 @@ fun spellCategoryIcon(category: SpellCategory): ImageVector = when (category) {
     SpellCategory.TRAP -> Icons.Filled.Warning
     SpellCategory.SHIELD -> Icons.Filled.Shield
     SpellCategory.TEMPORAL_SURGE -> Icons.Filled.Schedule
+    SpellCategory.PIERCE_ATTACK -> Icons.Filled.GpsFixed
+    SpellCategory.DRAIN -> Icons.Filled.WaterDrop
 }
 
 @Composable
@@ -395,6 +408,7 @@ fun SpellCardTile(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    matchup: MatchupKind = MatchupKind.NEUTRAL,
 ) {
     val borderColor = when {
         selected -> BurnishedGold
@@ -576,10 +590,24 @@ fun SpellCardTile(
                 }
 
                 Spacer(Modifier.height(2.dp))
+                val footerText = when {
+                    matchup == MatchupKind.BOOST -> "↑ BOOST +25%"
+                    matchup == MatchupKind.WEAK -> "↓ WEAK -15%"
+                    matchup == MatchupKind.RESIST -> "↓ RESIST -15%"
+                    spell.isAoe -> "${spell.accuracy}% • ${spell.school.shortName.uppercase()}"
+                    else -> spell.school.shortName.uppercase()
+                }
+                val footerColor = when (matchup) {
+                    MatchupKind.BOOST -> HealGreen
+                    MatchupKind.WEAK, MatchupKind.RESIST -> FizzleAmber
+                    MatchupKind.NEUTRAL -> DimRuneGray
+                }
                 Text(
-                    text = if (spell.isAoe) "${spell.accuracy}% • ${spell.school.shortName.uppercase()}" else spell.school.shortName.uppercase(),
+                    text = footerText,
                     style = MaterialTheme.typography.labelSmall,
-                    color = DimRuneGray,
+                    color = footerColor,
+                    fontWeight = if (matchup != MatchupKind.NEUTRAL) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1,
                 )
             }
         }

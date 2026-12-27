@@ -70,7 +70,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.game.CombatTriangle
 import com.example.game.CombatantState
+import com.example.game.MatchupKind
 import com.example.game.SpellEngine
 import com.example.ui.components.AsyncDrawableImage
 import com.example.ui.components.HangingEffectsRow
@@ -78,6 +80,7 @@ import com.example.ui.components.HpBarMeter
 import com.example.ui.components.PipRow
 import com.example.ui.components.SchoolBadge
 import com.example.ui.components.SchoolEmblemCircle
+import com.example.ui.components.SpellBurstOverlay
 import com.example.ui.components.SpellCardTile
 import com.example.ui.theme.ArcaneOutline
 import com.example.ui.theme.BurnishedGold
@@ -100,8 +103,10 @@ fun DuelArenaScreen(
     onDiscardSelected: () -> Unit,
     onPassTurn: () -> Unit,
     onStartCampaignStage: (String) -> Unit,
+    onStartTowerFloor: (String, Int) -> Unit,
     onLeaveDuel: () -> Unit,
     onShowMessage: (String) -> Unit,
+    onBurstFinished: (Long) -> Unit = {},
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -178,6 +183,7 @@ fun DuelArenaScreen(
                             append("ROUND ${state.round}")
                             when (state.mode) {
                                 is ActiveDuelMode.Campaign -> append(" • STAGE ${state.mode.stage.romanNumeral}")
+                                is ActiveDuelMode.Tower -> append(" • FLOOR ${state.mode.floor}/${state.mode.run.maxFloors}")
                                 is ActiveDuelMode.Online -> append(" • ${state.mode.roomCode}")
                                 ActiveDuelMode.None -> Unit
                             }
@@ -479,6 +485,7 @@ fun DuelArenaScreen(
 
                 Spacer(Modifier.height(10.dp))
 
+                val targetForPreview = state.opponent
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -491,10 +498,16 @@ fun DuelArenaScreen(
                             powerPips = state.player.powerPips,
                             spell = card,
                         )
+                        val cardMatchup = if (card.isOffensive && targetForPreview.isAlive) {
+                            CombatTriangle.matchup(card.school, targetForPreview.school)
+                        } else {
+                            MatchupKind.NEUTRAL
+                        }
                         SpellCardTile(
                             spell = card,
                             affordable = affordable,
                             selected = state.selectedCardIndex == index,
+                            matchup = cardMatchup,
                             onClick = { onSelectCard(index) },
                             modifier = Modifier.testTag("hand_card_$index"),
                         )
@@ -575,6 +588,13 @@ fun DuelArenaScreen(
             }
         }
 
+        // High-impact elemental particle burst animations for cast spells
+        SpellBurstOverlay(
+            burst = state.activeBurst,
+            onFinished = onBurstFinished,
+            modifier = Modifier.fillMaxSize(),
+        )
+
         if (state.status == "victory" || state.status == "defeat") {
             val won = state.status == "victory"
             val nextId = state.nextStageId
@@ -640,6 +660,21 @@ fun DuelArenaScreen(
                                 )
                             }
                         }
+                        if (!state.droppedGearName.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = HealGreen.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, HealGreen),
+                            ) {
+                                Text(
+                                    text = "GEAR DROP: ${state.droppedGearName}!",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = HealGreen,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                )
+                            }
+                        }
                         if (state.comboSummary.isNotBlank()) {
                             Text(
                                 text = state.comboSummary,
@@ -666,6 +701,24 @@ fun DuelArenaScreen(
                                 Text("Next Stage")
                             }
                         }
+                        val nextTowerFloor = state.nextTowerFloor
+                        if (won && state.mode is ActiveDuelMode.Tower && nextTowerFloor != null) {
+                            Button(
+                                onClick = { onStartTowerFloor(state.mode.run.id, nextTowerFloor) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = BurnishedGold,
+                                    contentColor = ObsidianNight,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
+                                    .testTag("next_tower_floor_button"),
+                            ) {
+                                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Next Floor ($nextTowerFloor/${state.mode.run.maxFloors})")
+                            }
+                        }
                         if (state.mode is ActiveDuelMode.Campaign) {
                             OutlinedButton(
                                 onClick = { onStartCampaignStage(state.mode.stage.id) },
@@ -675,6 +728,16 @@ fun DuelArenaScreen(
                                     .testTag("rematch_button"),
                             ) {
                                 Text(stringResource(R.string.rematch), color = BurnishedGold)
+                            }
+                        } else if (state.mode is ActiveDuelMode.Tower) {
+                            OutlinedButton(
+                                onClick = { onStartTowerFloor(state.mode.run.id, state.mode.floor) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
+                                    .testTag("retry_floor_button"),
+                            ) {
+                                Text("Replay Floor ${state.mode.floor}", color = BurnishedGold)
                             }
                         }
                         OutlinedButton(

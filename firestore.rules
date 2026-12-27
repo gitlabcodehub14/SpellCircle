@@ -31,7 +31,8 @@ service cloud.firestore {
     function isValidSchool(school) {
       return school in [
         'PYROMANCY', 'CRYOMANCY', 'ELECTROMANCY', 'CHRONOMANCY',
-        'FIRE', 'STORM', 'ICE', 'LIFE'
+        'MYTHOMANCY', 'NECROMANCY', 'ARCANE',
+        'FIRE', 'STORM', 'ICE', 'LIFE', 'MYTH', 'DEATH', 'BALANCE', 'UNIVERSAL'
       ];
     }
 
@@ -56,12 +57,19 @@ service cloud.firestore {
              data.soloCleared is int && data.soloCleared >= 0 && data.soloCleared <= 100000 &&
              data.xp is int && data.xp >= 0 && data.xp <= 10000000 &&
              (!('shards' in data) || (data.shards is int && data.shards >= 0 && data.shards <= 1000000)) &&
-             (!('cardUpgrades' in data) || isValidBoundedStringList(data.cardUpgrades, 0, 40)) &&
+             (!('cardUpgrades' in data) || isValidBoundedStringList(data.cardUpgrades, 0, 64)) &&
              (!('dailyDate' in data) || (data.dailyDate is string && data.dailyDate.size() <= 16)) &&
-             (!('dailyCounters' in data) || isValidBoundedStringList(data.dailyCounters, 0, 24)) &&
+             (!('dailyCounters' in data) || isValidBoundedStringList(data.dailyCounters, 0, 32)) &&
              (!('claimedDailyIds' in data) || isValidBoundedStringList(data.claimedDailyIds, 0, 16)) &&
-             (!('careerCounters' in data) || isValidBoundedStringList(data.careerCounters, 0, 24)) &&
+             (!('careerCounters' in data) || isValidBoundedStringList(data.careerCounters, 0, 32)) &&
              (!('claimedAchievementIds' in data) || isValidBoundedStringList(data.claimedAchievementIds, 0, 32)) &&
+             (!('ownedGearIds' in data) || isValidBoundedStringList(data.ownedGearIds, 0, 80)) &&
+             (!('equippedHatId' in data) || (data.equippedHatId is string && data.equippedHatId.size() <= 64)) &&
+             (!('equippedRobeId' in data) || (data.equippedRobeId is string && data.equippedRobeId.size() <= 64)) &&
+             (!('equippedBootsId' in data) || (data.equippedBootsId is string && data.equippedBootsId.size() <= 64)) &&
+             (!('equippedWeaponId' in data) || (data.equippedWeaponId is string && data.equippedWeaponId.size() <= 64)) &&
+             (!('equippedTomeId' in data) || (data.equippedTomeId is string && data.equippedTomeId.size() <= 64)) &&
+             (!('towerRecords' in data) || isValidBoundedStringList(data.towerRecords, 0, 16)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -114,6 +122,8 @@ service cloud.firestore {
                          'wins', 'losses', 'soloCleared', 'xp',
                          'shards', 'cardUpgrades', 'dailyDate', 'dailyCounters',
                          'claimedDailyIds', 'careerCounters', 'claimedAchievementIds',
+                         'ownedGearIds', 'equippedHatId', 'equippedRobeId', 'equippedBootsId',
+                         'equippedWeaponId', 'equippedTomeId', 'towerRecords',
                          'createdAt', 'updatedAt'
                        ]) &&
                        isValidWizardProfile(incoming());
@@ -129,6 +139,8 @@ service cloud.firestore {
                          'wins', 'losses', 'soloCleared', 'xp',
                          'shards', 'cardUpgrades', 'dailyDate', 'dailyCounters',
                          'claimedDailyIds', 'careerCounters', 'claimedAchievementIds',
+                         'ownedGearIds', 'equippedHatId', 'equippedRobeId', 'equippedBootsId',
+                         'equippedWeaponId', 'equippedTomeId', 'towerRecords',
                          'updatedAt'
                        ]);
 

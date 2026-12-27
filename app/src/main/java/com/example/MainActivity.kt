@@ -72,6 +72,7 @@ import com.example.ui.screens.DeckBuilderScreen
 import com.example.ui.screens.DuelArenaScreen
 import com.example.ui.screens.FriendsLobbyScreen
 import com.example.ui.screens.QuestsScreen
+import com.example.ui.screens.ShopArmoryScreen
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.MistLavender
 import com.example.ui.theme.ObsidianNight
@@ -210,6 +211,7 @@ private fun AuthenticatedSpellCircle(
     val busy by viewModel.busy.collectAsStateWithLifecycle()
 
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.CITADEL) }
+    var showArmory by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(feedback) {
         feedback?.let { msg ->
@@ -229,10 +231,12 @@ private fun AuthenticatedSpellCircle(
                 onDiscardSelected = viewModel::discardSelectedCard,
                 onPassTurn = viewModel::passTurn,
                 onStartCampaignStage = viewModel::startCampaignStage,
+                onStartTowerFloor = viewModel::startTowerFloor,
                 onLeaveDuel = viewModel::forfeitOrCloseActiveDuel,
                 onShowMessage = { msg ->
                     scope.launchSnackbar(snackbarHostState, msg)
                 },
+                onBurstFinished = viewModel::clearActiveBurst,
             )
             SnackbarHost(
                 hostState = snackbarHostState,
@@ -262,8 +266,11 @@ private fun AuthenticatedSpellCircle(
                         MainTab.entries.forEach { tab ->
                             val selected = selectedTab == tab
                             NavigationBarItem(
-                                selected = selected,
-                                onClick = { selectedTab = tab },
+                                selected = selected && !showArmory,
+                                onClick = {
+                                    showArmory = false
+                                    selectedTab = tab
+                                },
                                 icon = {
                                     BadgedBox(
                                         badge = {
@@ -305,8 +312,11 @@ private fun AuthenticatedSpellCircle(
                         MainTab.entries.forEach { tab ->
                             val selected = selectedTab == tab
                             NavigationRailItem(
-                                selected = selected,
-                                onClick = { selectedTab = tab },
+                                selected = selected && !showArmory,
+                                onClick = {
+                                    showArmory = false
+                                    selectedTab = tab
+                                },
                                 icon = {
                                     BadgedBox(
                                         badge = {
@@ -366,42 +376,56 @@ private fun AuthenticatedSpellCircle(
                         }
                         is UiState.Success -> {
                             val profile = pState.data
-                            when (selectedTab) {
-                                MainTab.CITADEL -> CitadelHomeScreen(
-                                    profile = profile,
-                                    onStartCampaignStage = viewModel::startCampaignStage,
-                                    onGoToCampaign = { selectedTab = MainTab.CAMPAIGN },
-                                    onGoToQuests = { selectedTab = MainTab.QUESTS },
-                                    onGoToFriends = { selectedTab = MainTab.FRIENDS },
-                                    onGoToDeck = { selectedTab = MainTab.DECK },
-                                    onUpdateIdentity = viewModel::updateWizardIdentity,
-                                    onSignOut = { signOutUser() },
-                                )
-                                MainTab.CAMPAIGN -> CampaignScreen(
-                                    profile = profile,
-                                    onStartStage = viewModel::startCampaignStage,
-                                )
-                                MainTab.QUESTS -> QuestsScreen(
+                            if (showArmory) {
+                                ShopArmoryScreen(
                                     profile = profile,
                                     isBusy = busy,
-                                    onClaimDaily = viewModel::claimDailyQuest,
-                                    onClaimAchievement = viewModel::claimAchievement,
+                                    onBuyGear = viewModel::buyGear,
+                                    onEquipGear = viewModel::equipGear,
+                                    onUnequipSlot = viewModel::unequipSlot,
+                                    onBack = { showArmory = false },
                                 )
-                                MainTab.FRIENDS -> FriendsLobbyScreen(
-                                    currentUserId = currentUserId,
-                                    roomsState = roomsState,
-                                    isBusy = busy,
-                                    onCreateRoom = { viewModel.createFriendRoom {} },
-                                    onJoinRoom = { code -> viewModel.joinFriendRoom(code) {} },
-                                    onOpenRoom = { code -> viewModel.enterOnlineRoom(code) },
-                                )
-                                MainTab.DECK -> DeckBuilderScreen(
-                                    profile = profile,
-                                    isBusy = busy,
-                                    onSaveDeck = viewModel::saveDeck,
-                                    onUpgradeCard = viewModel::upgradeCardRank,
-                                    onCraftPerk = viewModel::craftCardPerk,
-                                )
+                            } else {
+                                when (selectedTab) {
+                                    MainTab.CITADEL -> CitadelHomeScreen(
+                                        profile = profile,
+                                        onStartCampaignStage = viewModel::startCampaignStage,
+                                        onGoToCampaign = { selectedTab = MainTab.CAMPAIGN },
+                                        onGoToQuests = { selectedTab = MainTab.QUESTS },
+                                        onGoToFriends = { selectedTab = MainTab.FRIENDS },
+                                        onGoToDeck = { selectedTab = MainTab.DECK },
+                                        onGoToArmory = { showArmory = true },
+                                        onUpdateIdentity = viewModel::updateWizardIdentity,
+                                        onSignOut = { signOutUser() },
+                                    )
+                                    MainTab.CAMPAIGN -> CampaignScreen(
+                                        profile = profile,
+                                        onStartStage = viewModel::startCampaignStage,
+                                        onStartTowerFloor = viewModel::startTowerFloor,
+                                    )
+                                    MainTab.QUESTS -> QuestsScreen(
+                                        profile = profile,
+                                        isBusy = busy,
+                                        onClaimDaily = viewModel::claimDailyQuest,
+                                        onClaimAchievement = viewModel::claimAchievement,
+                                    )
+                                    MainTab.FRIENDS -> FriendsLobbyScreen(
+                                        currentUserId = currentUserId,
+                                        roomsState = roomsState,
+                                        isBusy = busy,
+                                        onCreateRoom = { viewModel.createFriendRoom {} },
+                                        onJoinRoom = { code -> viewModel.joinFriendRoom(code) {} },
+                                        onOpenRoom = { code -> viewModel.enterOnlineRoom(code) },
+                                    )
+                                    MainTab.DECK -> DeckBuilderScreen(
+                                        profile = profile,
+                                        isBusy = busy,
+                                        onSaveDeck = viewModel::saveDeck,
+                                        onUpgradeCard = viewModel::upgradeCardRank,
+                                        onCraftPerk = viewModel::craftCardPerk,
+                                        onOpenArmory = { showArmory = true },
+                                    )
+                                }
                             }
                         }
                     }

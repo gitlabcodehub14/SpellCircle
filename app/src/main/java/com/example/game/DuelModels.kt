@@ -20,13 +20,20 @@ data class WizardProfile(
     val losses: Long = 0L,
     val soloCleared: Long = 0L,
     val xp: Long = 0L,
-    val shards: Long = 80L, // Victory currency (Astral Shards) — starter purse so players can try crafting!
+    val shards: Long = 80L, // Victory currency (Astral Shards)
     val cardUpgrades: List<String> = emptyList(), // "cardId:rank:PERK"
     val dailyDate: String = "",
     val dailyCounters: List<String> = emptyList(), // "counterKey:count"
     val claimedDailyIds: List<String> = emptyList(),
     val careerCounters: List<String> = emptyList(), // "counterKey:count"
     val claimedAchievementIds: List<String> = emptyList(),
+    val ownedGearIds: List<String> = emptyList(),
+    val equippedHatId: String = "",
+    val equippedRobeId: String = "",
+    val equippedBootsId: String = "",
+    val equippedWeaponId: String = "",
+    val equippedTomeId: String = "",
+    val towerRecords: List<String> = emptyList(), // "runId:bestFloor"
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
@@ -34,13 +41,58 @@ data class WizardProfile(
         get() = School.fromName(school)
 
     val level: Int
-        get() = 1 + (xp / 150L).toInt()
+        get() = 1 + (xp / 250L).toInt()
 
     val parsedUpgrades: Map<String, CardUpgrade>
         get() = CardUpgrade.decodeMap(cardUpgrades)
 
     val parsedCareerCounters: Map<String, Int>
         get() = CounterKeys.decode(careerCounters)
+
+    val schoolMasteryRanks: Map<School, Int>
+        get() = SchoolMasteryCatalog.ranksMapFrom(parsedCareerCounters)
+
+    fun masteryStateFor(targetSchool: School): SchoolMasteryState =
+        SchoolMasteryCatalog.stateFor(
+            school = targetSchool,
+            points = parsedCareerCounters[SchoolMasteryCatalog.counterKeyFor(targetSchool)] ?: 0,
+        )
+
+    fun equippedIdForSlot(slot: GearSlot): String = when (slot) {
+        GearSlot.HAT -> equippedHatId
+        GearSlot.ROBE -> equippedRobeId
+        GearSlot.BOOTS -> equippedBootsId
+        GearSlot.WEAPON -> equippedWeaponId
+        GearSlot.TOME -> equippedTomeId
+    }
+
+    /** Returns only equipped items that are owned AND valid for the wizard's current school. */
+    fun equippedGearItems(): List<GearItem> {
+        val owned = ownedGearIds.toSet()
+        val mySchool = parsedSchool
+        return GearSlot.entries.mapNotNull { slot ->
+            val id = equippedIdForSlot(slot)
+            if (id.isBlank() || id !in owned) return@mapNotNull null
+            GearCatalog.findById(id)?.takeIf { it.canBeEquippedBy(mySchool) }
+        }
+    }
+
+    fun totalGearBonuses(): GearBonuses =
+        equippedGearItems().fold(GearBonuses()) { acc, item -> acc + item.bonuses }
+
+    fun gearGrantedSpells(): List<SpellCard> =
+        equippedGearItems().flatMap { it.grantedSpells() }
+
+    val parsedTowerRecords: Map<String, Int>
+        get() = DungeonTowerCatalog.parseRecordMap(towerRecords)
+
+    fun bestFloorFor(runId: String): Int =
+        parsedTowerRecords[runId] ?: 0
+
+    fun effectiveMaxHp(): Int =
+        parsedSchool.baseHp +
+            SchoolMasteryCatalog.totalMaxHpBonus(schoolMasteryRanks) +
+            totalGearBonuses().maxHp
 
     fun parsedDailyCounters(today: String = CounterKeys.todayUtc()): Map<String, Int> =
         if (dailyDate == today) CounterKeys.decode(dailyCounters) else emptyMap()
@@ -77,7 +129,7 @@ data class DuelRoom(
     val hostHp: Long = 0L,
     val hostMaxHp: Long = 0L,
     val hostPips: Long = 2L,
-    val hostPowerPips: Long = 1L,
+    val hostPowerPips: Long = 0L,
     val hostEffects: List<String> = emptyList(),
     val guestUid: String = "",
     val guestName: String = "",
@@ -85,7 +137,7 @@ data class DuelRoom(
     val guestHp: Long = 0L,
     val guestMaxHp: Long = 0L,
     val guestPips: Long = 2L,
-    val guestPowerPips: Long = 1L,
+    val guestPowerPips: Long = 0L,
     val guestEffects: List<String> = emptyList(),
     val memberUids: List<String> = emptyList(),
     val turnUid: String = "",
@@ -103,7 +155,10 @@ enum class BossArchetype(val label: String, val aiNote: String) {
     WARD_WALL("Ward Wall", "Shields up and chills attackers for Shatter"),
     VOLT_BURST("Volt Burst", "Charges high-voltage burst spikes & AOEs"),
     TIME_SUSTAIN("Time Sustain", "Heals, loops regeneration, and banks pips"),
-    TRIAD_CONVERGENCE("Elemental Triad", "Combines Pyro, Cryo & Electro primes"),
+    MYTH_BREAKER("Ward Breaker", "Pierces shields and breaks defensive setups"),
+    NECRO_DRAIN("Soul Siphon", "Drains HP with curses and life-stealing AOEs"),
+    BALANCE_TACTICIAN("Balance Tactician", "Neutral attacks with universal blades & hexes"),
+    TRIAD_CONVERGENCE("Grand Convergence", "Mastery of both Elemental & Spiritual triads"),
 }
 
 data class CampaignEnemySpec(
@@ -144,8 +199,8 @@ object CampaignCatalog {
             bossName = "Ignis, Spark Initiate",
             difficulty = "Novice",
             archetype = BossArchetype.RUSH_BURN,
-            tip = "Hit Burning Ignis with Cryomancy for SHATTER, or use blades before a 3-pip strike.",
-            xpReward = 90,
+            tip = "Weak to Electromancy (+25%)! Cryomancy triggers SHATTER on Burning Ignis.",
+            xpReward = 70,
             shardReward = 60,
             portraitRes = R.drawable.img_boss_ember,
             enemies = listOf(
@@ -153,8 +208,8 @@ object CampaignCatalog {
                     name = "Ignis",
                     title = "Spark Initiate",
                     school = School.PYROMANCY,
-                    maxHp = 270,
-                    damageScale = 0.62f,
+                    maxHp = 540,
+                    damageScale = 0.80f,
                     portraitRes = R.drawable.img_boss_ember,
                     deckIds = listOf("ember_spark", "ember_spark", "flame_wisp", "pyro_blade", "quick_mend"),
                 ),
@@ -168,25 +223,25 @@ object CampaignCatalog {
             bossName = "Glacia & Rime Guard",
             difficulty = "Adept",
             archetype = BossArchetype.WARD_WALL,
-            tip = "Two foes! Fire off a 3-pip AOE spell to hit both and trigger MELT or SUPERCONDUCT.",
-            xpReward = 140,
-            shardReward = 90,
+            tip = "Pyromancy deals +25% vs Cryo! Bring a 3-pip AOE or Mythomancy to pierce their wards.",
+            xpReward = 100,
+            shardReward = 85,
             portraitRes = null,
             enemies = listOf(
                 CampaignEnemySpec(
                     name = "Glacia",
                     title = "Frost Warden",
                     school = School.CRYOMANCY,
-                    maxHp = 210,
-                    damageScale = 0.66f,
+                    maxHp = 490,
+                    damageScale = 0.84f,
                     deckIds = listOf("frost_shard", "rime_serpent", "glacier_ward", "cryo_blade", "frost_nova"),
                 ),
                 CampaignEnemySpec(
                     name = "Rime",
                     title = "Ice Acolyte",
                     school = School.CRYOMANCY,
-                    maxHp = 165,
-                    damageScale = 0.56f,
+                    maxHp = 370,
+                    damageScale = 0.72f,
                     deckIds = listOf("frost_shard", "frost_shard", "tower_shield", "quick_mend"),
                 ),
             ),
@@ -199,17 +254,17 @@ object CampaignCatalog {
             bossName = "Vespera & Coil Wisp",
             difficulty = "Veteran",
             archetype = BossArchetype.VOLT_BURST,
-            tip = "Use Aegis Shield against Electromancy spikes, then sweep both with a 3- or 4-pip AOE.",
-            xpReward = 200,
-            shardReward = 125,
+            tip = "Cryomancy deals +25% vs Electro! Shield early against Storm burst spikes.",
+            xpReward = 135,
+            shardReward = 115,
             portraitRes = R.drawable.img_boss_tempest,
             enemies = listOf(
                 CampaignEnemySpec(
                     name = "Vespera",
                     title = "Storm Matron",
                     school = School.ELECTROMANCY,
-                    maxHp = 285,
-                    damageScale = 0.72f,
+                    maxHp = 630,
+                    damageScale = 0.90f,
                     portraitRes = R.drawable.img_boss_tempest,
                     deckIds = listOf("spark_bolt", "volt_bats", "electro_blade", "arc_surge", "rail_tempest"),
                 ),
@@ -217,8 +272,8 @@ object CampaignCatalog {
                     name = "Coil Wisp",
                     title = "Arc Familiar",
                     school = School.ELECTROMANCY,
-                    maxHp = 175,
-                    damageScale = 0.58f,
+                    maxHp = 400,
+                    damageScale = 0.76f,
                     deckIds = listOf("spark_bolt", "spark_bolt", "static_trap", "quick_mend"),
                 ),
             ),
@@ -229,69 +284,170 @@ object CampaignCatalog {
             romanNumeral = "IV",
             chapterTitle = "Hourglass Sanctum",
             bossName = "Aethel & Echo Shade",
-            difficulty = "Master",
+            difficulty = "Champion",
             archetype = BossArchetype.TIME_SUSTAIN,
-            tip = "Stack a Blade + Trap before unloading your 4-pip AOE to outpace Chrono healing.",
-            xpReward = 270,
-            shardReward = 165,
+            tip = "Mythomancy boosts +25% vs Chrono! Stack Blade + Trap before unloading your finisher.",
+            xpReward = 175,
+            shardReward = 150,
             portraitRes = null,
             enemies = listOf(
                 CampaignEnemySpec(
                     name = "Aethel",
                     title = "Chrono Keeper",
                     school = School.CHRONOMANCY,
-                    maxHp = 330,
-                    damageScale = 0.74f,
-                    deckIds = listOf("chrono_dart", "vital_loop", "rewind_mend", "rift_pulse", "chrono_blade"),
+                    maxHp = 730,
+                    damageScale = 0.92f,
+                    deckIds = listOf("chrono_dart", "vital_loop", "rewind_mend", "rift_pulse", "timeless_ward"),
                 ),
                 CampaignEnemySpec(
                     name = "Echo",
                     title = "Temporal Shade",
-                    school = School.ELECTROMANCY,
-                    maxHp = 210,
-                    damageScale = 0.64f,
-                    deckIds = listOf("spark_bolt", "volt_bats", "hex_trap", "arc_surge"),
+                    school = School.ARCANE,
+                    maxHp = 450,
+                    damageScale = 0.80f,
+                    deckIds = listOf("scarab_glyph", "sand_squall", "hex_trap", "spirit_blade"),
                 ),
             ),
         ),
         CampaignStage(
-            id = "stage_5_convergence",
+            id = "stage_5_myth",
             stageNumber = 5,
             romanNumeral = "V",
+            chapterTitle = "Colossus Foundry",
+            bossName = "Talos & Stone Warden",
+            difficulty = "Master",
+            archetype = BossArchetype.MYTH_BREAKER,
+            tip = "Myth pierces 50% of shields! Counter with Necromancy (+25% vs Myth) and sustain drains.",
+            xpReward = 210,
+            shardReward = 180,
+            portraitRes = null,
+            enemies = listOf(
+                CampaignEnemySpec(
+                    name = "Talos",
+                    title = "Myth Sculptor",
+                    school = School.MYTHOMANCY,
+                    maxHp = 790,
+                    damageScale = 0.94f,
+                    deckIds = listOf("goblin_sigil", "stone_troll", "seismic_wave", "myth_blade", "minotaur_cleave"),
+                ),
+                CampaignEnemySpec(
+                    name = "Golem",
+                    title = "Rune Sentinel",
+                    school = School.MYTHOMANCY,
+                    maxHp = 510,
+                    damageScale = 0.82f,
+                    deckIds = listOf("goblin_sigil", "stone_troll", "myth_trap", "tower_shield"),
+                ),
+            ),
+        ),
+        CampaignStage(
+            id = "stage_6_necro",
+            stageNumber = 6,
+            romanNumeral = "VI",
+            chapterTitle = "Obsidian Crypt",
+            bossName = "Morvath & Wisp Thrall",
+            difficulty = "Dreadlord",
+            archetype = BossArchetype.NECRO_DRAIN,
+            tip = "Necromancy heals 50% of damage dealt! Counter with Chronomancy (+25%) and burst him down.",
+            xpReward = 240,
+            shardReward = 210,
+            portraitRes = null,
+            enemies = listOf(
+                CampaignEnemySpec(
+                    name = "Morvath",
+                    title = "Grave Sovereign",
+                    school = School.NECROMANCY,
+                    maxHp = 840,
+                    damageScale = 0.96f,
+                    deckIds = listOf("shade_bolt", "wraith_bite", "dread_mist", "necro_blade", "grim_reaper"),
+                ),
+                CampaignEnemySpec(
+                    name = "Thrall",
+                    title = "Spectral Acolyte",
+                    school = School.NECROMANCY,
+                    maxHp = 500,
+                    damageScale = 0.80f,
+                    deckIds = listOf("shade_bolt", "wraith_bite", "necro_trap", "tower_shield"),
+                ),
+            ),
+        ),
+        CampaignStage(
+            id = "stage_7_balance",
+            stageNumber = 7,
+            romanNumeral = "VII",
+            chapterTitle = "Sands of Equilibrium",
+            bossName = "Zahira & Triad Guards",
+            difficulty = "Paragon",
+            archetype = BossArchetype.BALANCE_TACTICIAN,
+            tip = "Arcane (Balance) has zero weaknesses! Watch out for universal blades & hexes.",
+            xpReward = 275,
+            shardReward = 240,
+            portraitRes = null,
+            enemies = listOf(
+                CampaignEnemySpec(
+                    name = "Zahira",
+                    title = "Oracle of Scales",
+                    school = School.ARCANE,
+                    maxHp = 900,
+                    damageScale = 0.98f,
+                    deckIds = listOf("scarab_glyph", "sand_squall", "spirit_blade", "judgment_orb", "astral_decree"),
+                ),
+                CampaignEnemySpec(
+                    name = "Kestrel",
+                    title = "Sand Herald",
+                    school = School.MYTHOMANCY,
+                    maxHp = 490,
+                    damageScale = 0.82f,
+                    deckIds = listOf("goblin_sigil", "stone_troll", "seismic_wave", "hex_trap"),
+                ),
+                CampaignEnemySpec(
+                    name = "Vesper",
+                    title = "Dusk Herald",
+                    school = School.NECROMANCY,
+                    maxHp = 490,
+                    damageScale = 0.82f,
+                    deckIds = listOf("shade_bolt", "wraith_bite", "dread_mist", "tower_shield"),
+                ),
+            ),
+        ),
+        CampaignStage(
+            id = "stage_8_convergence",
+            stageNumber = 8,
+            romanNumeral = "VIII",
             chapterTitle = "The Convergence Spire",
             bossName = "Archon Solis & Sentinels",
             difficulty = "Grandmaster",
             archetype = BossArchetype.TRIAD_CONVERGENCE,
-            tip = "Three enemies! Chain AOE primers into Solar Nova, Tempest Fury, or Time Collapse!",
-            xpReward = 400,
-            shardReward = 240,
+            tip = "Ultimate circle trial! Chain your 4-pip AOEs and 5-pip finishers to outlast the Archon!",
+            xpReward = 320,
+            shardReward = 290,
             portraitRes = R.drawable.img_boss_ember,
             enemies = listOf(
                 CampaignEnemySpec(
                     name = "Solis",
                     title = "Grand Archon",
-                    school = School.PYROMANCY,
-                    maxHp = 370,
-                    damageScale = 0.78f,
+                    school = School.ARCANE,
+                    maxHp = 1040,
+                    damageScale = 1.00f,
                     portraitRes = R.drawable.img_boss_ember,
-                    deckIds = listOf("ember_spark", "flame_wisp", "cinder_wave", "pyro_blade", "solar_nova"),
+                    deckIds = listOf("sand_squall", "judgment_orb", "astral_decree", "spirit_blade", "quick_mend"),
                 ),
                 CampaignEnemySpec(
                     name = "Boreas",
-                    title = "Cryo Sentinel",
-                    school = School.CRYOMANCY,
-                    maxHp = 195,
-                    damageScale = 0.62f,
-                    deckIds = listOf("frost_shard", "glacier_ward", "frost_nova", "quick_mend"),
+                    title = "Elemental Guard",
+                    school = School.PYROMANCY,
+                    maxHp = 560,
+                    damageScale = 0.86f,
+                    deckIds = listOf("ember_spark", "flame_wisp", "cinder_wave", "pyro_blade"),
                 ),
                 CampaignEnemySpec(
                     name = "Astrid",
-                    title = "Volt Sentinel",
-                    school = School.ELECTROMANCY,
-                    maxHp = 195,
-                    damageScale = 0.64f,
+                    title = "Spiritual Guard",
+                    school = School.NECROMANCY,
+                    maxHp = 560,
+                    damageScale = 0.86f,
                     portraitRes = R.drawable.img_boss_tempest,
-                    deckIds = listOf("spark_bolt", "volt_bats", "electro_blade", "arc_surge"),
+                    deckIds = listOf("shade_bolt", "wraith_bite", "dread_mist", "necro_blade"),
                 ),
             ),
         ),
@@ -319,6 +475,8 @@ data class CombatantState(
     val damageScale: Float = 1.0f,
     @DrawableRes val portraitRes: Int? = null,
     val deckIds: List<String> = emptyList(),
+    val masteryRanks: Map<School, Int> = emptyMap(),
+    val gearBonuses: GearBonuses = GearBonuses(),
 ) {
     val totalPips: Int get() = regularPips + powerPips
     val isAlive: Boolean get() = hp > 0
@@ -340,6 +498,10 @@ data class ElementalReaction(
     val stripShield: Boolean = false,
     val pierceShield: Boolean = false,
     val grantCasterPip: Int = 0,
+    val healCaster: Int = 0,
+    val drainBonusRatio: Float = 0f,
+    val applyCurseDot: Int = 0,
+    val isSpiritual: Boolean = false,
 )
 
 data class ResolutionResult(
@@ -357,4 +519,5 @@ data class ResolutionResult(
     val hadBuffMultiplier: Boolean = false,
     val pipRefunded: Boolean = false,
     val siphonHealed: Int = 0,
+    val matchupKind: MatchupKind = MatchupKind.NEUTRAL,
 )

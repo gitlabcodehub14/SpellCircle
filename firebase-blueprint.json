@@ -15,7 +15,7 @@
         },
         "school": {
           "type": "string",
-          "enum": ["PYROMANCY", "CRYOMANCY", "ELECTROMANCY", "CHRONOMANCY", "FIRE", "STORM", "ICE", "LIFE"],
+          "enum": ["PYROMANCY", "CRYOMANCY", "ELECTROMANCY", "CHRONOMANCY", "MYTHOMANCY", "NECROMANCY", "ARCANE", "FIRE", "STORM", "ICE", "LIFE", "MYTH", "DEATH", "BALANCE", "UNIVERSAL"],
           "description": "Primary arcane school (retains legacy names for backward compatibility)."
         },
         "deckCardIds": {
@@ -44,7 +44,7 @@
         },
         "cardUpgrades": {
           "type": "array",
-          "description": "Compact card upgrade tokens formatted as cardId:rank:PERK (max 40)."
+          "description": "Compact card upgrade tokens formatted as cardId:rank:PERK (max 64)."
         },
         "dailyDate": {
           "type": "string",
@@ -52,7 +52,7 @@
         },
         "dailyCounters": {
           "type": "array",
-          "description": "Compact daily quest progress tokens formatted as key:count (max 24)."
+          "description": "Compact daily quest progress tokens formatted as key:count (max 32)."
         },
         "claimedDailyIds": {
           "type": "array",
@@ -60,11 +60,39 @@
         },
         "careerCounters": {
           "type": "array",
-          "description": "Compact lifetime achievement progress tokens formatted as key:count (max 24)."
+          "description": "Compact lifetime achievement and mastery progress tokens formatted as key:count (max 32)."
         },
         "claimedAchievementIds": {
           "type": "array",
           "description": "IDs of permanent achievements already claimed (max 32)."
+        },
+        "ownedGearIds": {
+          "type": "array",
+          "description": "IDs of owned gear, staffs, wands, and mage books (max 80)."
+        },
+        "equippedHatId": {
+          "type": "string",
+          "description": "Currently equipped hat item ID, or empty string."
+        },
+        "equippedRobeId": {
+          "type": "string",
+          "description": "Currently equipped robe item ID, or empty string."
+        },
+        "equippedBootsId": {
+          "type": "string",
+          "description": "Currently equipped boots item ID, or empty string."
+        },
+        "equippedWeaponId": {
+          "type": "string",
+          "description": "Currently equipped staff or wand item ID, or empty string."
+        },
+        "equippedTomeId": {
+          "type": "string",
+          "description": "Currently equipped mage book (tome) item ID, or empty string."
+        },
+        "towerRecords": {
+          "type": "array",
+          "description": "Compact dungeon/tower best floor records formatted as runId:floor (max 16)."
         },
         "createdAt": {
           "type": "string",
@@ -114,7 +142,7 @@
         },
         "hostSchool": {
           "type": "string",
-          "enum": ["PYROMANCY", "CRYOMANCY", "ELECTROMANCY", "CHRONOMANCY", "FIRE", "STORM", "ICE", "LIFE"],
+          "enum": ["PYROMANCY", "CRYOMANCY", "ELECTROMANCY", "CHRONOMANCY", "MYTHOMANCY", "NECROMANCY", "ARCANE", "FIRE", "STORM", "ICE", "LIFE", "MYTH", "DEATH", "BALANCE", "UNIVERSAL"],
           "description": "Arcane school of the host."
         },
         "hostHp": {
@@ -147,7 +175,7 @@
         },
         "guestSchool": {
           "type": "string",
-          "enum": ["PYROMANCY", "CRYOMANCY", "ELECTROMANCY", "CHRONOMANCY", "FIRE", "STORM", "ICE", "LIFE", ""],
+          "enum": ["PYROMANCY", "CRYOMANCY", "ELECTROMANCY", "CHRONOMANCY", "MYTHOMANCY", "NECROMANCY", "ARCANE", "FIRE", "STORM", "ICE", "LIFE", "MYTH", "DEATH", "BALANCE", "UNIVERSAL", ""],
           "description": "Arcane school of the guest, or empty while waiting."
         },
         "guestHp": {

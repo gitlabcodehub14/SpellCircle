@@ -8,8 +8,16 @@ object SpellEngine {
     const val MAX_PIPS = 7
     const val HAND_SIZE = 7
     const val STARTING_REGULAR_PIPS = 2
-    const val STARTING_POWER_PIPS = 1
-    private const val BASE_CRIT_CHANCE_PERCENT = 20
+    const val STARTING_POWER_PIPS = 0
+    private const val BASE_CRIT_CHANCE_PERCENT = 12
+    private const val BASE_DRAIN_RATIO = 0.50f
+    private const val BASE_MYTH_PIERCE = 50
+
+    private fun masteryFor(caster: CombatantState, spellSchool: SpellSchool): MasteryBonuses {
+        val mapped = spellSchool.toSchool()
+        val rank = caster.masteryRanks[mapped] ?: 1
+        return SchoolMasteryCatalog.bonusesForSchool(mapped, rank)
+    }
 
     fun canAfford(wizardSchool: School, regularPips: Int, powerPips: Int, spell: SpellCard): Boolean {
         if (spell.pipCost == 0) return true
@@ -59,7 +67,11 @@ object SpellEngine {
 
     fun grantRoundPip(state: CombatantState, rng: Random = Random): CombatantState {
         if (state.totalPips >= MAX_PIPS) return state
-        val gotPower = rng.nextInt(100) < state.school.powerPipChance
+        val chance = (state.school.powerPipChance +
+            SchoolMasteryCatalog.totalPowerPipBonus(state.masteryRanks) +
+            state.gearBonuses.powerPipChance)
+            .coerceAtMost(95)
+        val gotPower = rng.nextInt(100) < chance
         return if (gotPower) {
             state.copy(powerPips = state.powerPips + 1)
         } else {
@@ -78,19 +90,39 @@ object SpellEngine {
         return state.copy(regularPips = reg, powerPips = pow)
     }
 
+    /**
+     * Full 7-school Combat Circle Reactions across the Elemental Triad, Spiritual Triad, and Arcane Hub.
+     */
     fun detectReaction(attackSchool: SpellSchool, targetEffects: List<HangingEffect>): Pair<ElementalReaction?, HangingEffect?> {
         val prime = targetEffects.firstOrNull { it.kind == EffectKind.PRIME } ?: return null to null
         val reaction = when {
+            // Elemental Triad reactions
             attackSchool == SpellSchool.PYROMANCY && prime.school == SpellSchool.CRYOMANCY ->
-                ElementalReaction(name = "MELT", damageMultiplier = 1.45f)
+                ElementalReaction(name = "MELT", damageMultiplier = 1.40f)
             attackSchool == SpellSchool.CRYOMANCY && prime.school == SpellSchool.PYROMANCY ->
-                ElementalReaction(name = "SHATTER", damageMultiplier = 1.40f, stripShield = true)
+                ElementalReaction(name = "SHATTER", damageMultiplier = 1.35f, stripShield = true)
             attackSchool == SpellSchool.ELECTROMANCY && prime.school == SpellSchool.CRYOMANCY ->
-                ElementalReaction(name = "SUPERCONDUCT", damageMultiplier = 1.50f, pierceShield = true)
+                ElementalReaction(name = "SUPERCONDUCT", damageMultiplier = 1.45f, pierceShield = true)
             attackSchool == SpellSchool.PYROMANCY && prime.school == SpellSchool.ELECTROMANCY ->
-                ElementalReaction(name = "OVERLOAD", flatBonusDamage = 65, splashDamage = 45)
-            attackSchool == SpellSchool.CHRONOMANCY ->
-                ElementalReaction(name = "TIME ECHO", flatBonusDamage = 60, grantCasterPip = 1)
+                ElementalReaction(name = "OVERLOAD", flatBonusDamage = 60, splashDamage = 40)
+
+            // Spiritual Triad reactions
+            attackSchool == SpellSchool.CHRONOMANCY && prime.school == SpellSchool.NECROMANCY ->
+                ElementalReaction(name = "PURIFY", damageMultiplier = 1.35f, healCaster = 55, isSpiritual = true)
+            attackSchool == SpellSchool.NECROMANCY && prime.school == SpellSchool.MYTHOMANCY ->
+                ElementalReaction(name = "SOUL REND", damageMultiplier = 1.38f, drainBonusRatio = 0.25f, isSpiritual = true)
+            attackSchool == SpellSchool.MYTHOMANCY && prime.school == SpellSchool.CHRONOMANCY ->
+                ElementalReaction(name = "SHATTERED WILL", damageMultiplier = 1.35f, stripShield = true, isSpiritual = true)
+            attackSchool == SpellSchool.NECROMANCY && prime.school != SpellSchool.NECROMANCY ->
+                ElementalReaction(name = "BLIGHT", flatBonusDamage = 50, applyCurseDot = 35, isSpiritual = true)
+            attackSchool == SpellSchool.MYTHOMANCY && prime.school != SpellSchool.MYTHOMANCY ->
+                ElementalReaction(name = "STUN QUAKE", flatBonusDamage = 50, pierceShield = true, isSpiritual = true)
+
+            // Cross-triad Chrono Time Echo & Arcane (Balance) Equilibrium
+            attackSchool == SpellSchool.CHRONOMANCY && prime.school != SpellSchool.CHRONOMANCY ->
+                ElementalReaction(name = "TIME ECHO", flatBonusDamage = 55, grantCasterPip = 1)
+            attackSchool == SpellSchool.ARCANE ->
+                ElementalReaction(name = "EQUILIBRIUM", damageMultiplier = 1.25f, healCaster = 40, stripShield = true)
             else -> null
         }
         return reaction to if (reaction != null) prime else null
@@ -106,7 +138,8 @@ object SpellEngine {
             when (effect.kind) {
                 EffectKind.DOT -> {
                     hp = (hp - effect.value).coerceAtLeast(0)
-                    notes += "${state.name} burned for ${effect.value} DMG"
+                    val verb = if (effect.school == SpellSchool.NECROMANCY) "suffered curse" else "burned"
+                    notes += "${state.name} $verb for ${effect.value} DMG"
                     if (effect.turnsRemaining > 1) {
                         kept += effect.copy(turnsRemaining = effect.turnsRemaining - 1)
                     }
@@ -147,7 +180,9 @@ object SpellEngine {
             )
         }
 
-        if (spell.accuracy < 100 && rng.nextInt(100) >= spell.accuracy) {
+        val mastery = masteryFor(caster, spell.school)
+        val effectiveAccuracy = (spell.accuracy + mastery.accuracyBonus + caster.gearBonuses.accuracy).coerceAtMost(100)
+        if (effectiveAccuracy < 100 && rng.nextInt(100) >= effectiveAccuracy) {
             return ResolutionResult(
                 caster = caster,
                 target = target,
@@ -177,7 +212,10 @@ object SpellEngine {
                 )
             }
             SpellCategory.SHIELD -> {
-                val shieldPower = if (spell.perk == CardPerk.SIPHON) (spell.power + 10).coerceAtMost(90) else spell.power
+                val shieldBonus = SchoolMasteryCatalog.totalShieldBonus(caster.masteryRanks) +
+                    caster.gearBonuses.shieldPercent
+                val perkBonus = if (spell.perk == CardPerk.SIPHON) 10 else 0
+                val shieldPower = (spell.power + perkBonus + shieldBonus).coerceAtMost(90)
                 val effect = HangingEffect(EffectKind.SHIELD, spell.school, shieldPower)
                 updatedCaster = updatedCaster.copy(effects = (updatedCaster.effects + effect).takeLast(12))
                 ResolutionResult(
@@ -203,17 +241,20 @@ object SpellEngine {
             }
             SpellCategory.HEAL, SpellCategory.HEAL_OVER_TIME -> {
                 val critChance = BASE_CRIT_CHANCE_PERCENT + caster.school.bonusCritChance +
+                    mastery.critChanceBonus + caster.gearBonuses.critChance +
                     if (spell.perk == CardPerk.SHARP) 15 else 0
                 val isCrit = rng.nextInt(100) < critChance
                 val perkMult = if (spell.perk == CardPerk.SIPHON) 1.12f else 1.0f
-                val rawHeal = (spell.power * perkMult * if (isCrit) 1.35f else 1.0f).roundToInt()
+                val healMasteryMult = 1f + (mastery.healBonusPercent + caster.gearBonuses.healPercent) / 100f
+                val rawHeal = (spell.power * perkMult * healMasteryMult * if (isCrit) 1.35f else 1.0f).roundToInt()
                 val before = updatedCaster.hp
                 val newHp = (before + rawHeal).coerceAtMost(updatedCaster.maxHp)
                 val actualHeal = newHp - before
                 var nextEffects = updatedCaster.effects
                 if (spell.category == SpellCategory.HEAL_OVER_TIME && spell.dotPerTurn > 0) {
+                    val hotVal = (spell.dotPerTurn * healMasteryMult).roundToInt()
                     nextEffects = (nextEffects + HangingEffect(
-                        EffectKind.HOT, spell.school, spell.dotPerTurn, spell.durationTurns
+                        EffectKind.HOT, spell.school, hotVal, spell.durationTurns
                     )).takeLast(12)
                 }
                 updatedCaster = updatedCaster.copy(hp = newHp, effects = nextEffects)
@@ -228,7 +269,12 @@ object SpellEngine {
                     amount = actualHeal,
                 )
             }
-            SpellCategory.ATTACK, SpellCategory.ATTACK_DOT, SpellCategory.TEMPORAL_SURGE -> {
+            SpellCategory.ATTACK,
+            SpellCategory.ATTACK_DOT,
+            SpellCategory.TEMPORAL_SURGE,
+            SpellCategory.PIERCE_ATTACK,
+            SpellCategory.DRAIN,
+            -> {
                 val (casterAfter, hitResult) = resolveHitOnTarget(
                     caster = updatedCaster,
                     target = target,
@@ -243,8 +289,20 @@ object SpellEngine {
                     finalCaster = finalCaster.copy(hp = (finalCaster.hp + spell.bonusHeal).coerceAtMost(finalCaster.maxHp))
                     totalHealed += (finalCaster.hp - before)
                 }
-                if (spell.perk == CardPerk.SIPHON && hitResult.amount > 0) {
-                    val siphonAmt = (hitResult.amount * 0.12f).roundToInt().coerceAtLeast(1)
+                if (hitResult.reactionHeal > 0) {
+                    val before = finalCaster.hp
+                    finalCaster = finalCaster.copy(hp = (finalCaster.hp + hitResult.reactionHeal).coerceAtMost(finalCaster.maxHp))
+                    totalHealed += (finalCaster.hp - before)
+                }
+                val drainPct = when {
+                    spell.category == SpellCategory.DRAIN ->
+                        BASE_DRAIN_RATIO + (mastery.drainBonusPercent + caster.gearBonuses.drainPercent) / 100f +
+                            hitResult.drainBonusRatio
+                    else -> hitResult.drainBonusRatio
+                } + if (spell.perk == CardPerk.SIPHON) 0.12f else 0f
+
+                if (drainPct > 0f && hitResult.amount > 0) {
+                    val siphonAmt = (hitResult.amount * drainPct).roundToInt().coerceAtLeast(1)
                     val before = finalCaster.hp
                     finalCaster = finalCaster.copy(hp = (finalCaster.hp + siphonAmt).coerceAtMost(finalCaster.maxHp))
                     totalHealed += (finalCaster.hp - before)
@@ -268,6 +326,7 @@ object SpellEngine {
                     splashDamage = hitResult.splashDamage,
                     hadBuffMultiplier = hitResult.hadBuffMultiplier,
                     siphonHealed = totalHealed,
+                    matchupKind = hitResult.matchupKind,
                 )
             }
         }
@@ -299,7 +358,9 @@ object SpellEngine {
             )
         }
 
-        if (spell.accuracy < 100 && rng.nextInt(100) >= spell.accuracy) {
+        val mastery = masteryFor(caster, spell.school)
+        val effectiveAccuracy = (spell.accuracy + mastery.accuracyBonus + caster.gearBonuses.accuracy).coerceAtMost(100)
+        if (effectiveAccuracy < 100 && rng.nextInt(100) >= effectiveAccuracy) {
             return AoeResolutionResult(
                 caster = caster,
                 targets = targets,
@@ -317,7 +378,7 @@ object SpellEngine {
         var usedBlade = false
         val keptCasterEffects = mutableListOf<HangingEffect>()
         for (ef in updatedCaster.effects) {
-            if (ef.kind == EffectKind.BLADE && (ef.school == SpellSchool.UNIVERSAL || ef.school == spell.school)) {
+            if (ef.kind == EffectKind.BLADE && (ef.school == SpellSchool.ARCANE || ef.school == spell.school)) {
                 bladeMultiplier *= (1f + ef.value / 100f)
                 usedBlade = true
             } else {
@@ -328,6 +389,7 @@ object SpellEngine {
 
         val reactions = mutableListOf<String>()
         var totalDamage = 0
+        var reactionHealSum = 0
         var bonusPipsFromEcho = 0
         var anyCrit = false
         var anyBuffed = usedBlade
@@ -343,6 +405,7 @@ object SpellEngine {
             )
             updatedCaster = cAfter
             totalDamage += hit.amount
+            reactionHealSum += hit.reactionHeal
             if (hit.critical) anyCrit = true
             if (hit.hadBuffMultiplier) anyBuffed = true
             hit.reactionName?.let { r ->
@@ -358,8 +421,16 @@ object SpellEngine {
             updatedCaster = updatedCaster.copy(hp = (updatedCaster.hp + spell.bonusHeal).coerceAtMost(updatedCaster.maxHp))
             totalHealed += (updatedCaster.hp - before)
         }
-        if (spell.perk == CardPerk.SIPHON && totalDamage > 0) {
-            val siphonAmt = (totalDamage * 0.12f).roundToInt().coerceAtLeast(1)
+        if (reactionHealSum > 0) {
+            val before = updatedCaster.hp
+            updatedCaster = updatedCaster.copy(hp = (updatedCaster.hp + reactionHealSum).coerceAtMost(updatedCaster.maxHp))
+            totalHealed += (updatedCaster.hp - before)
+        }
+        val drainPct = (if (spell.category == SpellCategory.DRAIN) {
+            BASE_DRAIN_RATIO + (mastery.drainBonusPercent + caster.gearBonuses.drainPercent) / 100f
+        } else 0f) + if (spell.perk == CardPerk.SIPHON) 0.12f else 0f
+        if (drainPct > 0f && totalDamage > 0) {
+            val siphonAmt = (totalDamage * drainPct).roundToInt().coerceAtLeast(1)
             val before = updatedCaster.hp
             updatedCaster = updatedCaster.copy(hp = (updatedCaster.hp + siphonAmt).coerceAtMost(updatedCaster.maxHp))
             totalHealed += (updatedCaster.hp - before)
@@ -395,7 +466,10 @@ object SpellEngine {
         val shieldBlocked: Boolean,
         val reactionName: String?,
         val splashDamage: Int,
+        val reactionHeal: Int,
+        val drainBonusRatio: Float,
         val hadBuffMultiplier: Boolean,
+        val matchupKind: MatchupKind,
         val suffix: String,
     )
 
@@ -407,14 +481,15 @@ object SpellEngine {
         precomputedBladeMultiplier: Float = 1f,
         rng: Random,
     ): Pair<CombatantState, SingleHitOutcome> {
-        var multiplier = precomputedBladeMultiplier * caster.damageScale
+        val matchup = CombatTriangle.matchup(spell.school, target.school)
+        var multiplier = precomputedBladeMultiplier * caster.damageScale * matchup.multiplier
         var hadBuff = precomputedBladeMultiplier > 1.001f
         var updatedCaster = caster
 
         if (consumeBlades) {
             val keptCasterEffects = mutableListOf<HangingEffect>()
             for (ef in updatedCaster.effects) {
-                if (ef.kind == EffectKind.BLADE && (ef.school == SpellSchool.UNIVERSAL || ef.school == spell.school)) {
+                if (ef.kind == EffectKind.BLADE && (ef.school == SpellSchool.ARCANE || ef.school == spell.school)) {
                     multiplier *= (1f + ef.value / 100f)
                     hadBuff = true
                 } else {
@@ -432,11 +507,17 @@ object SpellEngine {
             }
         }
 
+        val mastery = masteryFor(caster, spell.school)
+        val totalPierce = (if (spell.category == SpellCategory.PIERCE_ATTACK) BASE_MYTH_PIERCE else 0) +
+            (if (spell.perk == CardPerk.PIERCE) 30 else 0) +
+            mastery.pierceBonusPercent +
+            caster.gearBonuses.piercePercent
+
         var shieldBlocked = false
         val remainingTargetEffects = mutableListOf<HangingEffect>()
         for (ef in target.effects) {
             if (ef == consumedPrime) continue
-            val matchesSchool = ef.school == SpellSchool.UNIVERSAL || ef.school == spell.school
+            val matchesSchool = ef.school == SpellSchool.ARCANE || ef.school == spell.school
             when {
                 ef.kind == EffectKind.TRAP && matchesSchool -> {
                     multiplier *= (1f + ef.value / 100f)
@@ -444,11 +525,9 @@ object SpellEngine {
                 }
                 ef.kind == EffectKind.SHIELD && matchesSchool -> {
                     if (reaction?.stripShield == true || reaction?.pierceShield == true) {
-                        // Shatter / Superconduct breaks right through shields
+                        // Shatter / Superconduct / Equilibrium / Stun Quake breaks right through shields
                     } else {
-                        val effectiveBlock = if (spell.perk == CardPerk.PIERCE) {
-                            (ef.value - 30).coerceAtLeast(0)
-                        } else ef.value
+                        val effectiveBlock = (ef.value - totalPierce).coerceAtLeast(0)
                         multiplier *= (1f - effectiveBlock / 100f)
                         shieldBlocked = effectiveBlock > 0
                     }
@@ -458,9 +537,18 @@ object SpellEngine {
         }
 
         val critChance = BASE_CRIT_CHANCE_PERCENT + caster.school.bonusCritChance +
+            mastery.critChanceBonus + caster.gearBonuses.critChance +
             if (spell.perk == CardPerk.SHARP) 15 else 0
         val isCrit = rng.nextInt(100) < critChance
-        if (isCrit) multiplier *= 1.5f
+        val targetCritResist = SchoolMasteryCatalog.totalCritDamageResist(target.masteryRanks)
+        if (isCrit) {
+            val critMult = (1.5f + mastery.critMultiplierBonus - targetCritResist).coerceAtLeast(1.15f)
+            multiplier *= critMult
+        }
+        val totalDmgBonus = mastery.damageBonusPercent + caster.gearBonuses.damagePercent
+        if (totalDmgBonus > 0) {
+            multiplier *= (1f + totalDmgBonus / 100f)
+        }
 
         val damage = (spell.power * multiplier + (reaction?.flatBonusDamage ?: 0)).roundToInt().coerceAtLeast(1)
         val newTargetHp = (target.hp - damage).coerceAtLeast(0)
@@ -468,20 +556,29 @@ object SpellEngine {
         var finalEffects: List<HangingEffect> = remainingTargetEffects
         if (newTargetHp > 0) {
             if (spell.category == SpellCategory.ATTACK_DOT && spell.dotPerTurn > 0) {
+                val boostedDot = (spell.dotPerTurn * (1f + totalDmgBonus / 100f)).roundToInt()
+                val boostedDur = spell.durationTurns + mastery.dotDurationBonus
                 finalEffects = (finalEffects + HangingEffect(
-                    EffectKind.DOT, spell.school, spell.dotPerTurn, spell.durationTurns
+                    EffectKind.DOT, spell.school, boostedDot, boostedDur
                 )).takeLast(12)
             }
-            if (reaction == null && spell.school in setOf(SpellSchool.PYROMANCY, SpellSchool.CRYOMANCY, SpellSchool.ELECTROMANCY)) {
+            if (reaction?.applyCurseDot != null && reaction.applyCurseDot > 0) {
+                finalEffects = (finalEffects + HangingEffect(
+                    EffectKind.DOT, SpellSchool.NECROMANCY, reaction.applyCurseDot, 2
+                )).takeLast(12)
+            }
+            if (reaction == null && spell.school != SpellSchool.ARCANE) {
                 finalEffects = finalEffects.filterNot { it.kind == EffectKind.PRIME } +
                     HangingEffect(EffectKind.PRIME, spell.school, 0, 3)
             }
         }
 
         val tags = buildList {
+            if (matchup != MatchupKind.NEUTRAL) add(matchup.shortLabel)
             if (isCrit) add("CRIT")
             if (shieldBlocked) add("SHIELDED")
-            if (spell.perk == CardPerk.PIERCE) add("PIERCE")
+            if (totalPierce > 0) add("PIERCE")
+            if (spell.category == SpellCategory.DRAIN) add("DRAIN")
             if (spell.category == SpellCategory.ATTACK_DOT) add("BURN")
         }
         val suffix = if (tags.isEmpty()) "" else " (${tags.joinToString(", ")})"
@@ -492,7 +589,10 @@ object SpellEngine {
             shieldBlocked = shieldBlocked,
             reactionName = reaction?.name,
             splashDamage = reaction?.splashDamage ?: 0,
+            reactionHeal = reaction?.healCaster ?: 0,
+            drainBonusRatio = reaction?.drainBonusRatio ?: 0f,
             hadBuffMultiplier = hadBuff,
+            matchupKind = matchup,
             suffix = suffix,
         )
     }
@@ -507,10 +607,17 @@ object SpellEngine {
         val affordable = deck.filter { canAfford(enemy.school, enemy.regularPips, enemy.powerPips, it) }
         if (affordable.isEmpty()) return null
 
-        val healChance = if (archetype == BossArchetype.TIME_SUSTAIN) 70 else 45
+        val healChance = when (archetype) {
+            BossArchetype.TIME_SUSTAIN -> 70
+            BossArchetype.NECRO_DRAIN -> 55
+            else -> 40
+        }
         if (enemy.hpFraction < 0.45f) {
-            affordable.firstOrNull { it.category == SpellCategory.HEAL || it.category == SpellCategory.HEAL_OVER_TIME }
-                ?.let { if (rng.nextInt(100) < healChance) return it }
+            affordable.firstOrNull {
+                it.category == SpellCategory.HEAL ||
+                    it.category == SpellCategory.HEAL_OVER_TIME ||
+                    it.category == SpellCategory.DRAIN
+            }?.let { if (rng.nextInt(100) < healChance) return it }
         }
 
         val hasBlade = enemy.effects.any { it.kind == EffectKind.BLADE }
@@ -518,15 +625,16 @@ object SpellEngine {
         if (archetype == BossArchetype.WARD_WALL && !hasShield && rng.nextInt(100) < 45) {
             affordable.firstOrNull { it.category == SpellCategory.SHIELD }?.let { return it }
         }
-        if (archetype == BossArchetype.VOLT_BURST && !hasBlade && rng.nextInt(100) < 40) {
+        if ((archetype == BossArchetype.VOLT_BURST || archetype == BossArchetype.BALANCE_TACTICIAN) &&
+            !hasBlade && rng.nextInt(100) < 40
+        ) {
             affordable.firstOrNull { it.category == SpellCategory.BLADE }?.let { return it }
         }
-
-        val attacks = affordable.filter {
-            it.category == SpellCategory.ATTACK ||
-                it.category == SpellCategory.ATTACK_DOT ||
-                it.category == SpellCategory.TEMPORAL_SURGE
+        if (archetype == BossArchetype.MYTH_BREAKER && player.effects.any { it.kind == EffectKind.SHIELD }) {
+            affordable.firstOrNull { it.category == SpellCategory.PIERCE_ATTACK }?.let { return it }
         }
+
+        val attacks = affordable.filter { it.isOffensive }
         if (attacks.isNotEmpty()) {
             return if (rng.nextInt(100) < 65) attacks.maxByOrNull { it.power } else attacks.random(rng)
         }

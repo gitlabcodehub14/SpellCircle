@@ -12,14 +12,21 @@ import com.example.game.CombatantState
 import com.example.game.DailyQuestDef
 import com.example.game.DuelRoom
 import com.example.game.DuelStatsDelta
+import com.example.game.DungeonTowerCatalog
+import com.example.game.GearCatalog
+import com.example.game.GearItem
+import com.example.game.GearSlot
 import com.example.game.HangingEffect
 import com.example.game.School
+import com.example.game.SchoolMasteryCatalog
 import com.example.game.SpellCard
 import com.example.game.SpellCatalog
 import com.example.game.SpellEngine
 import com.example.game.SpellSchool
+import com.example.game.TowerRunDef
 import com.example.game.TurnLogEntry
 import com.example.game.WizardProfile
+import com.example.ui.components.SpellCastBurst
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -43,6 +50,7 @@ sealed interface UiState<out T> {
 sealed interface ActiveDuelMode {
     data object None : ActiveDuelMode
     data class Campaign(val stage: CampaignStage) : ActiveDuelMode
+    data class Tower(val run: TowerRunDef, val floor: Int) : ActiveDuelMode
     data class Online(val roomCode: String) : ActiveDuelMode
 }
 
@@ -78,7 +86,7 @@ data class DuelUiState(
     val status: String = "active",
     val winnerLabel: String = "",
     val lastBannerText: String = "The duel circle ignites!",
-    val lastBannerSchool: SpellSchool = SpellSchool.UNIVERSAL,
+    val lastBannerSchool: SpellSchool = SpellSchool.ARCANE,
     val lastBannerType: String = "SYSTEM",
     val turnLog: List<TurnLogEntry> = emptyList(),
     val outcomeRecorded: Boolean = false,
@@ -86,6 +94,9 @@ data class DuelUiState(
     val shardReward: Int = 60,
     val comboSummary: String = "",
     val nextStageId: String? = null,
+    val nextTowerFloor: Int? = null,
+    val droppedGearName: String? = null,
+    val activeBurst: SpellCastBurst? = null,
 ) {
     val opponent: CombatantState
         get() = enemies.getOrNull(selectedTargetIndex)?.takeIf { it.isAlive }
@@ -154,6 +165,7 @@ class MainViewModel(
     private var activeDuelCombo = DuelStatsDelta()
     private var onlineRoomJob: Job? = null
     private var lastObservedRound: Int = 0
+    private var burstSeq: Long = 1L
 
     init {
         viewModelScope.launch {
@@ -164,6 +176,30 @@ class MainViewModel(
 
     fun clearFeedback() {
         _feedbackMessage.value = null
+    }
+
+    fun clearActiveBurst(burstId: Long) {
+        _duelState.update { state ->
+            if (state.activeBurst?.id == burstId) state.copy(activeBurst = null) else state
+        }
+    }
+
+    private fun nextBurst(
+        school: SpellSchool,
+        spellName: String,
+        tier: Int,
+        reactionName: String? = null,
+        isAoe: Boolean = false,
+    ): SpellCastBurst {
+        val id = burstSeq++
+        return SpellCastBurst(
+            id = id,
+            school = school,
+            spellName = spellName,
+            tier = tier,
+            reactionName = reactionName,
+            isAoe = isAoe,
+        )
     }
 
     fun currentProfileOrDefault(): WizardProfile {
@@ -246,28 +282,93 @@ class MainViewModel(
         }
     }
 
+    fun buyGear(item: GearItem) {
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        viewModelScope.launch {
+            _busy.value = true
+            repository.buyGear(currentUserId, profile, item)
+                .onSuccess { autoEquipped ->
+                    _feedbackMessage.value = if (autoEquipped) {
+                        "Purchased & equipped ${item.name}!"
+                    } else if (!item.canBeEquippedBy(profile.parsedSchool)) {
+                        "Bought ${item.name} (requires ${item.requiredSchool?.displayName} to equip)."
+                    } else {
+                        "Purchased ${item.name}! Visit Equipped to wear it."
+                    }
+                }
+                .onFailure { _feedbackMessage.value = it.localizedMessage ?: "Purchase failed." }
+            _busy.value = false
+        }
+    }
+
+    fun equipGear(item: GearItem) {
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        viewModelScope.launch {
+            _busy.value = true
+            repository.equipGear(currentUserId, profile, item)
+                .onSuccess { _feedbackMessage.value = "Equipped ${item.name}!" }
+                .onFailure { _feedbackMessage.value = it.localizedMessage ?: "Could not equip item." }
+            _busy.value = false
+        }
+    }
+
+    fun unequipSlot(slot: GearSlot) {
+        viewModelScope.launch {
+            _busy.value = true
+            repository.unequipSlot(currentUserId, slot)
+                .onSuccess { _feedbackMessage.value = "Unequipped ${slot.label}." }
+                .onFailure { _feedbackMessage.value = it.localizedMessage ?: "Could not unequip slot." }
+            _busy.value = false
+        }
+    }
+
     private fun buildEnhancedDeck(profile: WizardProfile): List<SpellCard> {
         val raw = profile.deckCardIds.mapNotNull(SpellCatalog::findById)
             .ifEmpty { SpellCatalog.defaultDeckFor(profile.parsedSchool).mapNotNull(SpellCatalog::findById) }
-        return raw.map { profile.enhancedSpell(it) }
+        val enhancedBase = raw.map { profile.enhancedSpell(it) }
+        val itemSpells = profile.gearGrantedSpells()
+        return enhancedBase + itemSpells
+    }
+
+    private fun buildPlayerCombatant(profile: WizardProfile): CombatantState {
+        val school = profile.parsedSchool
+        val masteryRanks = profile.schoolMasteryRanks
+        val gearBonuses = profile.totalGearBonuses()
+        val maxHp = profile.effectiveMaxHp()
+        val extraStartPips = SchoolMasteryCatalog.totalStartingExtraPips(masteryRanks) +
+            gearBonuses.startingExtraPips
+        return CombatantState(
+            id = "player",
+            name = profile.wizardName,
+            school = school,
+            hp = maxHp,
+            maxHp = maxHp,
+            regularPips = (SpellEngine.STARTING_REGULAR_PIPS + extraStartPips).coerceAtMost(SpellEngine.MAX_PIPS),
+            powerPips = SpellEngine.STARTING_POWER_PIPS,
+            masteryRanks = masteryRanks,
+            gearBonuses = gearBonuses,
+        )
     }
 
     private fun recordReactionNames(names: List<String>) {
         if (names.isEmpty()) return
         var meltShatter = 0
         var electro = 0
+        var spiritual = 0
         var echo = 0
         for (r in names) {
             when (r) {
                 "MELT", "SHATTER" -> meltShatter += 1
                 "SUPERCONDUCT", "OVERLOAD" -> electro += 1
-                "TIME ECHO" -> echo += 1
+                "PURIFY", "SOUL REND", "SHATTERED WILL", "BLIGHT", "STUN QUAKE" -> spiritual += 1
+                "TIME ECHO", "EQUILIBRIUM" -> echo += 1
             }
         }
         activeDuelCombo = activeDuelCombo.copy(
             reactions = activeDuelCombo.reactions + names.size,
             meltShatter = activeDuelCombo.meltShatter + meltShatter,
             electroReactions = activeDuelCombo.electroReactions + electro,
+            spiritualReactions = activeDuelCombo.spiritualReactions + spiritual,
             timeEchoes = activeDuelCombo.timeEchoes + echo,
         )
     }
@@ -278,6 +379,8 @@ class MainViewModel(
             if (delta.aoeCasts > 0) add("${delta.aoeCasts} AOE")
             if (delta.buffedHits > 0) add("${delta.buffedHits} Combo Hit(s)")
             if (delta.crits > 0) add("${delta.crits} Crit(s)")
+            val totalMastery = delta.totalMastery
+            if (totalMastery > 0) add("+$totalMastery Mastery")
         }
         return if (parts.isEmpty()) "" else "Tracked: ${parts.joinToString(" • ")}"
     }
@@ -296,15 +399,7 @@ class MainViewModel(
         playerDrawPile.addAll(playerDeck.shuffled())
 
         val initialHand = SpellEngine.refillHand(emptyList(), playerDrawPile, playerDeck)
-        val player = CombatantState(
-            id = "player",
-            name = profile.wizardName,
-            school = school,
-            hp = school.baseHp,
-            maxHp = school.baseHp,
-            regularPips = SpellEngine.STARTING_REGULAR_PIPS,
-            powerPips = SpellEngine.STARTING_POWER_PIPS,
-        )
+        val player = buildPlayerCombatant(profile)
 
         val startingEnemyPowerPips = if (stage.stageNumber >= 3) 1 else 0
         val enemies = stage.enemies.mapIndexed { idx, spec ->
@@ -348,7 +443,7 @@ class MainViewModel(
                 TurnLogEntry(
                     round = 1,
                     text = "${stage.chapterTitle} • ${stage.archetype.label} (${stage.difficulty}).",
-                    school = SpellSchool.UNIVERSAL,
+                    school = SpellSchool.ARCANE,
                     actionType = "SYSTEM",
                 )
             ),
@@ -356,6 +451,62 @@ class MainViewModel(
             xpReward = stage.xpReward,
             shardReward = stage.shardReward,
             nextStageId = CampaignCatalog.nextStageAfter(stage.id)?.id,
+        )
+    }
+
+    // ---- DUNGEONS & TOWERS ----
+
+    fun startTowerFloor(runId: String, floor: Int) {
+        stopOnlineRoomObserver()
+        val run = DungeonTowerCatalog.findById(runId)
+        val clampedFloor = floor.coerceIn(1, run.maxFloors)
+        val profile = currentProfileOrDefault()
+
+        activeDuelCombo = DuelStatsDelta()
+        playerDeck = buildEnhancedDeck(profile)
+        playerDrawPile.clear()
+        playerDrawPile.addAll(playerDeck.shuffled())
+
+        val initialHand = SpellEngine.refillHand(emptyList(), playerDrawPile, playerDeck)
+        val player = buildPlayerCombatant(profile)
+        val enemies = DungeonTowerCatalog.generateFloorEnemies(run, clampedFloor)
+        val isFirstClear = clampedFloor > profile.bestFloorFor(run.id)
+        val shardReward = run.shardRewardFor(clampedFloor, isFirstClear)
+        val xpReward = run.xpRewardFor(clampedFloor, isFirstClear)
+
+        val entryMsg = if (enemies.size == 1) {
+            "${run.name} • Floor $clampedFloor/${run.maxFloors}: ${enemies.first().name} awaits!"
+        } else {
+            "${run.name} • Floor $clampedFloor/${run.maxFloors}: ${enemies.size} foes stand guard!"
+        }
+
+        _duelState.value = DuelUiState(
+            mode = ActiveDuelMode.Tower(run, clampedFloor),
+            player = player,
+            enemies = enemies,
+            selectedTargetIndex = 0,
+            hand = initialHand,
+            drawPileCount = playerDrawPile.size,
+            selectedCardIndex = null,
+            round = 1,
+            isPlayerTurn = true,
+            isResolving = false,
+            status = "active",
+            lastBannerText = entryMsg,
+            lastBannerSchool = run.schoolFocus.toSpellSchool(),
+            lastBannerType = "SYSTEM",
+            turnLog = listOf(
+                TurnLogEntry(
+                    round = 1,
+                    text = "${run.kind.label}: ${run.name} — Floor $clampedFloor of ${run.maxFloors} (Scaling rewards: +$shardReward Shards).",
+                    school = run.schoolFocus.toSpellSchool(),
+                    actionType = "SYSTEM",
+                )
+            ),
+            outcomeRecorded = false,
+            xpReward = xpReward,
+            shardReward = shardReward,
+            nextTowerFloor = if (clampedFloor < run.maxFloors) clampedFloor + 1 else null,
         )
     }
 
@@ -407,7 +558,8 @@ class MainViewModel(
         }
 
         when (val mode = state.mode) {
-            is ActiveDuelMode.Campaign -> executeCampaignTurn(mode.stage, card, idx)
+            is ActiveDuelMode.Campaign -> executePvETurn(mode, mode.stage.archetype, card, idx)
+            is ActiveDuelMode.Tower -> executePvETurn(mode, mode.run.archetype, card, idx)
             is ActiveDuelMode.Online -> executeOnlineTurn(card, idx, passOnly = false)
             ActiveDuelMode.None -> Unit
         }
@@ -417,13 +569,19 @@ class MainViewModel(
         val state = _duelState.value
         if (!state.isPlayerTurn || state.isResolving || state.status != "active") return
         when (val mode = state.mode) {
-            is ActiveDuelMode.Campaign -> executeCampaignTurn(mode.stage, null, null)
+            is ActiveDuelMode.Campaign -> executePvETurn(mode, mode.stage.archetype, null, null)
+            is ActiveDuelMode.Tower -> executePvETurn(mode, mode.run.archetype, null, null)
             is ActiveDuelMode.Online -> executeOnlineTurn(null, null, passOnly = true)
             ActiveDuelMode.None -> Unit
         }
     }
 
-    private fun executeCampaignTurn(stage: CampaignStage, card: SpellCard?, cardIndex: Int?) {
+    private fun executePvETurn(
+        mode: ActiveDuelMode,
+        archetype: com.example.game.BossArchetype,
+        card: SpellCard?,
+        cardIndex: Int?,
+    ) {
         val startState = _duelState.value
         _duelState.update { it.copy(isResolving = true, isPlayerTurn = false, selectedCardIndex = null) }
 
@@ -440,6 +598,7 @@ class MainViewModel(
                 val bannerText: String
                 val bannerSchool: SpellSchool
                 val bannerType: String
+                val burst: SpellCastBurst?
 
                 if (card.isAoe) {
                     val res = SpellEngine.resolveAoeSpell(player, enemies, card)
@@ -449,14 +608,24 @@ class MainViewModel(
                     bannerText = res.actionText
                     bannerSchool = res.school
                     bannerType = res.actionType
-                    if (!fizzled) {
-                        activeDuelCombo = activeDuelCombo.copy(
-                            aoeCasts = activeDuelCombo.aoeCasts + 1,
-                            crits = activeDuelCombo.crits + if (res.anyCrit) 1 else 0,
-                            buffedHits = activeDuelCombo.buffedHits + if (res.anyBuffedHit) 1 else 0,
-                        )
+                    burst = if (!fizzled) {
+                        val pts = SchoolMasteryCatalog.masteryPointsForCast(card, res.reactionsTriggered.isNotEmpty())
+                        activeDuelCombo = activeDuelCombo
+                            .copy(
+                                aoeCasts = activeDuelCombo.aoeCasts + 1,
+                                crits = activeDuelCombo.crits + if (res.anyCrit) 1 else 0,
+                                buffedHits = activeDuelCombo.buffedHits + if (res.anyBuffedHit) 1 else 0,
+                            )
+                            .addMastery(card.school, pts)
                         recordReactionNames(res.reactionsTriggered)
-                    }
+                        nextBurst(
+                            school = res.school,
+                            spellName = card.name,
+                            tier = 2,
+                            reactionName = res.reactionsTriggered.firstOrNull(),
+                            isAoe = true,
+                        )
+                    } else null
                 } else {
                     val target = enemies[targetIdx]
                     val res = SpellEngine.resolveSpell(player, target, card)
@@ -477,14 +646,25 @@ class MainViewModel(
                             note += " • Splash ${res.splashDamage} DMG to $splashedCount!"
                         }
                     }
-                    if (!fizzled) {
-                        activeDuelCombo = activeDuelCombo.copy(
-                            crits = activeDuelCombo.crits + if (res.critical) 1 else 0,
-                            buffedHits = activeDuelCombo.buffedHits + if (res.hadBuffMultiplier) 1 else 0,
-                            heals = activeDuelCombo.heals + if (res.actionType == "HEAL") 1 else 0,
-                        )
+                    burst = if (!fizzled) {
+                        val pts = SchoolMasteryCatalog.masteryPointsForCast(card, res.reactionName != null)
+                        activeDuelCombo = activeDuelCombo
+                            .copy(
+                                crits = activeDuelCombo.crits + if (res.critical) 1 else 0,
+                                buffedHits = activeDuelCombo.buffedHits + if (res.hadBuffMultiplier) 1 else 0,
+                                heals = activeDuelCombo.heals + if (res.actionType == "HEAL") 1 else 0,
+                            )
+                            .addMastery(card.school, pts)
                         res.reactionName?.let { recordReactionNames(listOf(it)) }
-                    }
+                        val isHighTier = card.pipCost >= 3 || res.critical || res.reactionName != null
+                        nextBurst(
+                            school = res.school,
+                            spellName = card.name,
+                            tier = if (isHighTier) 2 else 1,
+                            reactionName = res.reactionName,
+                            isAoe = false,
+                        )
+                    } else null
                     bannerText = note
                     bannerSchool = res.school
                     bannerType = res.actionType
@@ -511,6 +691,7 @@ class MainViewModel(
                         lastBannerSchool = bannerSchool,
                         lastBannerType = bannerType,
                         turnLog = log.take(24),
+                        activeBurst = burst,
                     )
                 }
             } else {
@@ -535,7 +716,7 @@ class MainViewModel(
             }
 
             if (enemies.none { it.isAlive }) {
-                finishCampaignDuel(won = true, stage = stage)
+                finishPvEDuel(won = true, mode = mode)
                 return@launch
             }
 
@@ -565,20 +746,29 @@ class MainViewModel(
 
                 if (!enemy.isAlive) {
                     if (enemies.none { it.isAlive }) {
-                        finishCampaignDuel(won = true, stage = stage)
+                        finishPvEDuel(won = true, mode = mode)
                         return@launch
                     }
                     continue
                 }
 
                 val enemyDeck = enemy.deckIds.mapNotNull(SpellCatalog::findById)
-                val aiSpell = SpellEngine.chooseAiSpell(enemy, player, stage.archetype, enemyDeck)
+                val aiSpell = SpellEngine.chooseAiSpell(enemy, player, archetype, enemyDeck)
                 if (aiSpell != null) {
                     val aiRes = SpellEngine.resolveSpell(enemy, player, aiSpell)
                     enemy = aiRes.caster
                     player = aiRes.target
                     enemies[i] = enemy
                     log.add(0, TurnLogEntry(startState.round, aiRes.actionText, aiRes.school, aiRes.actionType))
+                    val aiBurst = if (!aiRes.fizzled && (aiSpell.pipCost >= 3 || aiSpell.isAoe || aiRes.critical || aiRes.reactionName != null)) {
+                        nextBurst(
+                            school = aiRes.school,
+                            spellName = aiSpell.name,
+                            tier = 2,
+                            reactionName = aiRes.reactionName,
+                            isAoe = aiSpell.isAoe,
+                        )
+                    } else null
                     _duelState.update {
                         it.copy(
                             player = player,
@@ -587,6 +777,7 @@ class MainViewModel(
                             lastBannerSchool = aiRes.school,
                             lastBannerType = aiRes.actionType,
                             turnLog = log.take(24),
+                            activeBurst = aiBurst ?: it.activeBurst,
                         )
                     }
                 } else {
@@ -603,7 +794,7 @@ class MainViewModel(
                 }
 
                 if (player.hp <= 0) {
-                    finishCampaignDuel(won = false, stage = stage)
+                    finishPvEDuel(won = false, mode = mode)
                     return@launch
                 }
 
@@ -629,7 +820,7 @@ class MainViewModel(
 
             if (player.hp <= 0) {
                 _duelState.update { it.copy(player = player, enemies = enemies.toList()) }
-                finishCampaignDuel(won = false, stage = stage)
+                finishPvEDuel(won = false, mode = mode)
                 return@launch
             }
 
@@ -642,19 +833,89 @@ class MainViewModel(
                     isPlayerTurn = true,
                     isResolving = false,
                     lastBannerText = roundMsg,
-                    lastBannerSchool = SpellSchool.UNIVERSAL,
+                    lastBannerSchool = SpellSchool.ARCANE,
                     lastBannerType = "SYSTEM",
                 )
             }
         }
     }
 
-    private fun finishCampaignDuel(won: Boolean, stage: CampaignStage) {
-        val xp = if (won) stage.xpReward else 30
-        val shards = if (won) stage.shardReward else 15
-        val finalCombo = activeDuelCombo.copy(wins = if (won) 1 else 0)
-        val nextStage = CampaignCatalog.nextStageAfter(stage.id)
+    private fun finishPvEDuel(won: Boolean, mode: ActiveDuelMode) {
+        when (mode) {
+            is ActiveDuelMode.Campaign -> finishCampaignDuel(won, mode.stage)
+            is ActiveDuelMode.Tower -> finishTowerFloor(won, mode.run, mode.floor)
+            else -> Unit
+        }
+    }
+
+    private fun finishTowerFloor(won: Boolean, run: TowerRunDef, floor: Int) {
         val profile = currentProfileOrDefault()
+        val isFirstClear = floor > profile.bestFloorFor(run.id)
+        val xp = if (won) run.xpRewardFor(floor, isFirstClear) else 18
+        val shards = if (won) run.shardRewardFor(floor, isFirstClear) else 18
+
+        val candidateDropId = if (won) {
+            when {
+                floor == run.milestoneFloor -> run.milestoneGearId
+                else -> DungeonTowerCatalog.bonusMidMilestoneGearId(run, floor)
+            }
+        } else null
+        val droppedItem = candidateDropId?.let { id ->
+            if (id !in profile.ownedGearIds) GearCatalog.findById(id) else null
+        }
+
+        val finalCombo = activeDuelCombo
+            .copy(wins = if (won) 1 else 0)
+            .let { if (won) it.addMastery(profile.parsedSchool.toSpellSchool(), 3 + floor / 3) else it }
+
+        val nextFloor = if (won && floor < run.maxFloors) floor + 1 else null
+        val label = if (won) {
+            when {
+                nextFloor != null -> "Cleared Floor $floor of ${run.name}! Floor $nextFloor awaits."
+                else -> "Conquered all ${run.maxFloors} floors of ${run.name}!"
+            }
+        } else {
+            "Fell on Floor $floor of ${run.name}. Upgrade gear or retry!"
+        }
+
+        _duelState.update {
+            it.copy(
+                isPlayerTurn = false,
+                isResolving = false,
+                status = if (won) "victory" else "defeat",
+                winnerLabel = label,
+                xpReward = xp,
+                shardReward = shards,
+                comboSummary = formatComboSummary(finalCombo),
+                nextStageId = null,
+                nextTowerFloor = nextFloor,
+                droppedGearName = droppedItem?.name,
+                outcomeRecorded = true,
+            )
+        }
+        viewModelScope.launch {
+            repository.recordTowerFloorOutcome(
+                userId = currentUserId,
+                profile = profile,
+                run = run,
+                floor = floor,
+                won = won,
+                xpEarned = xp.toLong(),
+                shardsEarned = shards.toLong(),
+                comboDelta = finalCombo,
+                droppedGearId = droppedItem?.id,
+            )
+        }
+    }
+
+    private fun finishCampaignDuel(won: Boolean, stage: CampaignStage) {
+        val xp = if (won) stage.xpReward else 15
+        val shards = if (won) stage.shardReward else 15
+        val profile = currentProfileOrDefault()
+        val finalCombo = activeDuelCombo
+            .copy(wins = if (won) 1 else 0)
+            .let { if (won) it.addMastery(profile.parsedSchool.toSpellSchool(), 3) else it }
+        val nextStage = CampaignCatalog.nextStageAfter(stage.id)
         _duelState.update {
             it.copy(
                 isPlayerTurn = false,
@@ -673,6 +934,8 @@ class MainViewModel(
                 shardReward = shards,
                 comboSummary = formatComboSummary(finalCombo),
                 nextStageId = if (won) nextStage?.id else null,
+                nextTowerFloor = null,
+                droppedGearName = null,
                 outcomeRecorded = true,
             )
         }
@@ -736,7 +999,7 @@ class MainViewModel(
             status = "waiting",
             isPlayerTurn = false,
             lastBannerText = "Connecting to room $roomCode...",
-            xpReward = 150,
+            xpReward = 110,
             shardReward = 75,
         )
 
@@ -762,6 +1025,9 @@ class MainViewModel(
 
     private fun syncOnlineRoom(room: DuelRoom) {
         val amHost = room.hostUid == currentUserId
+        val myProfile = currentProfileOrDefault()
+        val myMasteryRanks = myProfile.schoolMasteryRanks
+        val myGearBonuses = myProfile.totalGearBonuses()
         val hostState = CombatantState(
             id = room.hostUid.ifBlank { "host" },
             name = room.hostName.ifBlank { "Host" },
@@ -771,6 +1037,8 @@ class MainViewModel(
             regularPips = room.hostPips.toInt(),
             powerPips = room.hostPowerPips.toInt(),
             effects = HangingEffect.decodeAll(room.hostEffects),
+            masteryRanks = if (amHost) myMasteryRanks else emptyMap(),
+            gearBonuses = if (amHost) myGearBonuses else com.example.game.GearBonuses(),
         )
         val guestState = CombatantState(
             id = room.guestUid.ifBlank { "guest" },
@@ -781,6 +1049,8 @@ class MainViewModel(
             regularPips = room.guestPips.toInt(),
             powerPips = room.guestPowerPips.toInt(),
             effects = HangingEffect.decodeAll(room.guestEffects),
+            masteryRanks = if (!amHost) myMasteryRanks else emptyMap(),
+            gearBonuses = if (!amHost) myGearBonuses else com.example.game.GearBonuses(),
         )
 
         val me = if (amHost) hostState else guestState
@@ -810,9 +1080,12 @@ class MainViewModel(
         lastObservedRound = room.round.toInt()
 
         val alreadyRecorded = _duelState.value.outcomeRecorded
-        val xp = if (uiStatus == "victory") 150 else 40
+        val xp = if (uiStatus == "victory") 110 else 25
         val shards = if (uiStatus == "victory") 75 else 20
-        val finalCombo = activeDuelCombo.copy(wins = if (uiStatus == "victory") 1 else 0)
+        val mySchool = currentProfileOrDefault().parsedSchool.toSpellSchool()
+        val finalCombo = activeDuelCombo
+            .copy(wins = if (uiStatus == "victory") 1 else 0)
+            .let { if (uiStatus == "victory") it.addMastery(mySchool, 3) else it }
         if (uiStatus == "victory" || uiStatus == "defeat") {
             if (!alreadyRecorded && room.winnerUid.isNotBlank()) {
                 val profile = currentProfileOrDefault()
@@ -902,16 +1175,33 @@ class MainViewModel(
                 actionSchool = res.school
                 actionType = res.actionType
                 if (!res.fizzled) {
-                    activeDuelCombo = activeDuelCombo.copy(
-                        aoeCasts = activeDuelCombo.aoeCasts + if (card.isAoe) 1 else 0,
-                        crits = activeDuelCombo.crits + if (res.critical) 1 else 0,
-                        buffedHits = activeDuelCombo.buffedHits + if (res.hadBuffMultiplier) 1 else 0,
-                        heals = activeDuelCombo.heals + if (res.actionType == "HEAL") 1 else 0,
-                    )
+                    val pts = SchoolMasteryCatalog.masteryPointsForCast(card, res.reactionName != null)
+                    activeDuelCombo = activeDuelCombo
+                        .copy(
+                            aoeCasts = activeDuelCombo.aoeCasts + if (card.isAoe) 1 else 0,
+                            crits = activeDuelCombo.crits + if (res.critical) 1 else 0,
+                            buffedHits = activeDuelCombo.buffedHits + if (res.hadBuffMultiplier) 1 else 0,
+                            heals = activeDuelCombo.heals + if (res.actionType == "HEAL") 1 else 0,
+                        )
+                        .addMastery(card.school, pts)
                     res.reactionName?.let { recordReactionNames(listOf(it)) }
                     val remaining = state.hand.toMutableList().apply { removeAt(cardIndex) }
                     val refilled = SpellEngine.refillHand(remaining, playerDrawPile, playerDeck)
-                    _duelState.update { it.copy(hand = refilled, drawPileCount = playerDrawPile.size) }
+                    val isHighTier = card.pipCost >= 3 || card.isAoe || res.critical || res.reactionName != null
+                    val onlineBurst = nextBurst(
+                        school = res.school,
+                        spellName = card.name,
+                        tier = if (isHighTier) 2 else 1,
+                        reactionName = res.reactionName,
+                        isAoe = card.isAoe,
+                    )
+                    _duelState.update {
+                        it.copy(
+                            hand = refilled,
+                            drawPileCount = playerDrawPile.size,
+                            activeBurst = onlineBurst,
+                        )
+                    }
                 }
             } else {
                 val beforeTotal = me.totalPips

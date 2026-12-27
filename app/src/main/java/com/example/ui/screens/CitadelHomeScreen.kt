@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -55,9 +56,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material3.LinearProgressIndicator
 import com.example.game.CampaignCatalog
 import com.example.game.CampaignStage
 import com.example.game.School
+import com.example.game.SchoolMasteryCatalog
 import com.example.game.WizardProfile
 import com.example.ui.components.AsyncDrawableImage
 import com.example.ui.components.SchoolBadge
@@ -81,11 +87,13 @@ fun CitadelHomeScreen(
     onGoToQuests: () -> Unit,
     onGoToFriends: () -> Unit,
     onGoToDeck: () -> Unit,
+    onGoToArmory: () -> Unit,
     onUpdateIdentity: (String, School) -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showEditDialog by remember { mutableStateOf(false) }
+    var showMasteryDialog by remember { mutableStateOf(false) }
     val clearedCount = profile.soloCleared.toInt().coerceIn(0, CampaignCatalog.stages.size)
     val nextStage = CampaignCatalog.stages.firstOrNull { it.stageNumber > clearedCount }
         ?: CampaignCatalog.stages.first()
@@ -259,8 +267,16 @@ fun CitadelHomeScreen(
                     StatPillCard("Wins", profile.wins.toString(), Modifier.weight(1f))
                     StatPillCard("Campaign", "$clearedCount/${CampaignCatalog.stages.size}", Modifier.weight(1f))
                     StatPillCard("Upgrades", profile.parsedUpgrades.size.toString(), Modifier.weight(1f))
-                    StatPillCard("HP", "${profile.parsedSchool.baseHp}", Modifier.weight(1f))
+                    StatPillCard("HP", "${profile.effectiveMaxHp()}", Modifier.weight(1f))
                 }
+            }
+
+            // School Mastery Progression Card
+            item {
+                SchoolMasteryOverviewCard(
+                    profile = profile,
+                    onOpenCodex = { showMasteryDialog = true },
+                )
             }
 
             // Quests Shortcut Banner
@@ -389,6 +405,52 @@ fun CitadelHomeScreen(
                 }
             }
 
+            // Arcane Shop & Armory Shortcut Card
+            item {
+                val equippedCount = profile.equippedGearItems().size
+                val bonusCardCount = profile.gearGrantedSpells().size
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = VelvetSurfaceVariant,
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onGoToArmory)
+                        .testTag("card_shop_armory"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Storefront,
+                            contentDescription = "Arcane shop and armory",
+                            tint = BurnishedGold,
+                            modifier = Modifier.size(28.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Arcane Shop & Armory",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = StarlightWhite,
+                            )
+                            Text(
+                                text = "Gear, Staffs, Wands & Mage Books • $equippedCount/5 Equipped" +
+                                    if (bonusCardCount > 0) " • +$bonusCardCount Spell(s)" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MistLavender,
+                            )
+                        }
+                        Text(
+                            text = "Open",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = BurnishedGold,
+                        )
+                    }
+                }
+            }
+
             // Campaign Preview Header
             item {
                 Row(
@@ -436,6 +498,198 @@ fun CitadelHomeScreen(
             },
         )
     }
+
+    if (showMasteryDialog) {
+        SchoolMasteryCodexDialog(
+            profile = profile,
+            onDismiss = { showMasteryDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun SchoolMasteryOverviewCard(
+    profile: WizardProfile,
+    onOpenCodex: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = TwilightSurface,
+        border = BorderStroke(1.dp, ArcaneOutline),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpenCodex)
+            .testTag("card_school_mastery"),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = null,
+                        tint = BurnishedGold,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = "School Mastery & Perks",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = StarlightWhite,
+                    )
+                }
+                Text(
+                    text = "View Perks",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = BurnishedGold,
+                )
+            }
+            School.entries.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    pair.forEach { school ->
+                        val ms = profile.masteryStateFor(school)
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = school.containerColor.copy(alpha = 0.72f),
+                            border = BorderStroke(1.dp, school.primaryColor.copy(alpha = 0.45f)),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = school.shortName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = school.glowColor,
+                                    )
+                                    Text(
+                                        text = "R${ms.rank} ${ms.title}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = BurnishedGold,
+                                    )
+                                }
+                                LinearProgressIndicator(
+                                    progress = { ms.progressFraction },
+                                    color = school.primaryColor,
+                                    trackColor = ObsidianNight,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(50)),
+                                )
+                                Text(
+                                    text = if (ms.isMaxRank) {
+                                        "Max (${ms.points} pts)"
+                                    } else {
+                                        "${ms.points}/${ms.nextTierPoints} pts"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MistLavender,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SchoolMasteryCodexDialog(
+    profile: WizardProfile,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ElevatedPlum,
+        title = {
+            Text(
+                text = "School Mastery Codex",
+                style = MaterialTheme.typography.headlineMedium,
+                color = BurnishedGold,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "Cast spells of any school in duels to earn mastery points and unlock permanent passive perks.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MistLavender,
+                )
+                School.entries.forEach { school ->
+                    val ms = profile.masteryStateFor(school)
+                    val tiers = SchoolMasteryCatalog.tiersFor(school)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = TwilightSurface,
+                        border = BorderStroke(1.dp, school.primaryColor.copy(alpha = 0.55f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                SchoolBadge(school = school, compact = true)
+                                Text(
+                                    text = "R${ms.rank} ${ms.title} (${ms.points} pts)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = BurnishedGold,
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { ms.progressFraction },
+                                color = school.primaryColor,
+                                trackColor = ObsidianNight,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(50)),
+                            )
+                            tiers.drop(1).forEach { tier ->
+                                val unlocked = ms.rank >= tier.rank
+                                Text(
+                                    text = "${if (unlocked) "✓" else "○"} R${tier.rank} (${tier.pointsRequired}): ${tier.perkSummary}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (unlocked) HealGreen else MistLavender,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = BurnishedGold)
+            }
+        },
+    )
 }
 
 @Composable
@@ -584,7 +838,10 @@ private fun EditWizardDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { if (it.length <= 24) name = it },
@@ -596,7 +853,7 @@ private fun EditWizardDialog(
                         .testTag("wizard_name_input"),
                 )
                 Text(
-                    text = "Arcane School",
+                    text = "Choose Your School (7 Schools)",
                     style = MaterialTheme.typography.titleSmall,
                     color = MistLavender,
                 )
@@ -624,7 +881,12 @@ private fun EditWizardDialog(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                     ) {
                                         SchoolBadge(school = school, compact = true)
-                                        Spacer(Modifier.height(4.dp))
+                                        Spacer(Modifier.height(3.dp))
+                                        Text(
+                                            text = school.w101Alias,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = school.glowColor,
+                                        )
                                         Text(
                                             text = "${school.baseHp} HP • ${school.baseAccuracy}%",
                                             style = MaterialTheme.typography.labelSmall,
@@ -642,7 +904,7 @@ private fun EditWizardDialog(
                     }
                 }
                 Text(
-                    text = selectedSchool.traitLabel,
+                    text = "${selectedSchool.triad.label} • ${selectedSchool.traitLabel}",
                     style = MaterialTheme.typography.bodySmall,
                     color = selectedSchool.glowColor,
                 )

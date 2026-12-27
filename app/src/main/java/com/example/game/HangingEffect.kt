@@ -30,16 +30,19 @@ data class HangingEffect(
     }
 
     fun shortLabel(): String = when (kind) {
-        EffectKind.BLADE -> "+$value% ${if (school == SpellSchool.UNIVERSAL) "ATK" else school.shortName}"
-        EffectKind.TRAP -> "+$value% ${if (school == SpellSchool.UNIVERSAL) "IN" else "${school.shortName} IN"}"
-        EffectKind.SHIELD -> "-$value% ${if (school == SpellSchool.UNIVERSAL) "DMG" else school.shortName}"
+        EffectKind.BLADE -> "+$value% ${if (school == SpellSchool.ARCANE) "ATK" else school.shortName}"
+        EffectKind.TRAP -> "+$value% ${if (school == SpellSchool.ARCANE) "IN" else "${school.shortName} IN"}"
+        EffectKind.SHIELD -> "-$value% ${if (school == SpellSchool.ARCANE) "DMG" else school.shortName}"
         EffectKind.DOT -> "$value/t (${turnsRemaining}t)"
         EffectKind.HOT -> "+$value/t (${turnsRemaining}t)"
         EffectKind.PRIME -> when (school) {
             SpellSchool.PYROMANCY -> "BURNING (${turnsRemaining}t)"
             SpellSchool.CRYOMANCY -> "CHILLED (${turnsRemaining}t)"
             SpellSchool.ELECTROMANCY -> "CHARGED (${turnsRemaining}t)"
-            else -> "PRIMED (${turnsRemaining}t)"
+            SpellSchool.CHRONOMANCY -> "ECHOED (${turnsRemaining}t)"
+            SpellSchool.MYTHOMANCY -> "MARKED (${turnsRemaining}t)"
+            SpellSchool.NECROMANCY -> "CURSED (${turnsRemaining}t)"
+            SpellSchool.ARCANE -> "SEALED (${turnsRemaining}t)"
         }
     }
 

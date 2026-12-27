@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.TipsAndUpdates
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -55,7 +57,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.border
 import com.example.R
 import com.example.game.CardPerk
 import com.example.game.CardUpgrade
@@ -81,6 +85,7 @@ fun DeckBuilderScreen(
     onSaveDeck: (List<String>) -> Unit,
     onUpgradeCard: (String) -> Unit,
     onCraftPerk: (String, CardPerk) -> Unit,
+    onOpenArmory: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var draftIds by remember(profile.deckCardIds) { mutableStateOf(profile.deckCardIds) }
@@ -133,10 +138,13 @@ fun DeckBuilderScreen(
                             style = MaterialTheme.typography.displayMedium,
                             color = BurnishedGold,
                         )
+                        val activeMastery = profile.masteryStateFor(profile.parsedSchool)
                         Text(
-                            text = "${profile.parsedSchool.displayName} • ${profile.parsedSchool.powerPipChance}% Power Pip • +${profile.parsedSchool.bonusCritChance}% Crit",
+                            text = "${profile.parsedSchool.displayName} R${activeMastery.rank} ${activeMastery.title} • ${profile.parsedSchool.powerPipChance}% Pip • +${profile.parsedSchool.bonusCritChance}% Crit",
                             style = MaterialTheme.typography.bodySmall,
                             color = MistLavender,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -202,6 +210,42 @@ fun DeckBuilderScreen(
                     }
                 }
 
+                val gearCards = remember(profile) { profile.gearGrantedSpells() }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = TwilightSurface,
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenArmory)
+                        .testTag("deck_open_armory_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Storefront,
+                            contentDescription = "Open Shop & Armory",
+                            tint = BurnishedGold,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = if (gearCards.isEmpty()) {
+                                "Gear, Staffs, Wands & Tomes — Visit Shop"
+                            } else {
+                                "+${gearCards.size} Gear Spell(s) auto-added in duels • Open Armory"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = BurnishedGold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
                 // Compact Reactions Guide Toggle
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -224,7 +268,7 @@ fun DeckBuilderScreen(
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = if (showReactionGuide) "Hide Elemental Reactions" else "Elemental Reactions & Forge Tip",
+                                text = if (showReactionGuide) "Hide Combat Wheel & Reactions" else "7-School Combat Wheel & Reactions",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = BurnishedGold,
                             )
@@ -232,14 +276,15 @@ fun DeckBuilderScreen(
                         AnimatedVisibility(visible = showReactionGuide) {
                             Column(
                                 modifier = Modifier.padding(top = 6.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
-                                Text("Tap the sparkle icon on any card to upgrade its rank or forge a perk!", style = MaterialTheme.typography.bodySmall, color = HealGreen)
-                                Text("Pyro + Chilled → MELT (×1.45 DMG)", style = MaterialTheme.typography.bodySmall, color = StarlightWhite)
-                                Text("Cryo + Burning → SHATTER (×1.40, strips shield)", style = MaterialTheme.typography.bodySmall, color = StarlightWhite)
-                                Text("Electro + Chilled → SUPERCONDUCT (×1.50, pierce)", style = MaterialTheme.typography.bodySmall, color = StarlightWhite)
-                                Text("Pyro + Charged → OVERLOAD (+65 DMG, +45 splash)", style = MaterialTheme.typography.bodySmall, color = StarlightWhite)
-                                Text("Chrono + Any Prime → TIME ECHO (+60 DMG, +1 Pip)", style = MaterialTheme.typography.bodySmall, color = StarlightWhite)
+                                Text("Elemental Triad: Pyro → Cryo → Electro → Pyro (+25% / -15%)", style = MaterialTheme.typography.bodySmall, color = BurnishedGold)
+                                Text("Spiritual Triad: Chrono → Necro → Myth → Chrono (+25% / -15%)", style = MaterialTheme.typography.bodySmall, color = BurnishedGold)
+                                Text("Arcane (Balance): Neutral (1.0×) vs every school — universal buffs!", style = MaterialTheme.typography.bodySmall, color = HealGreen)
+                                Text("Pyro+Cryo MELT • Cryo+Pyro SHATTER • Electro+Cryo SUPERCONDUCT • Pyro+Electro OVERLOAD", style = MaterialTheme.typography.bodySmall, color = StarlightWhite)
+                                Text("Chrono+Necro PURIFY • Necro+Myth SOUL REND • Myth+Chrono SHATTERED WILL", style = MaterialTheme.typography.bodySmall, color = StarlightWhite)
+                                Text("Necro+Prime BLIGHT • Myth+Prime STUN QUAKE • Chrono+Prime TIME ECHO • Arcane+Prime EQUILIBRIUM", style = MaterialTheme.typography.bodySmall, color = MistLavender)
+                                Text("Tip: Tap the sparkle icon on any card to upgrade its rank or forge a perk.", style = MaterialTheme.typography.bodySmall, color = HealGreen)
                             }
                         }
                     }
@@ -388,34 +433,42 @@ private fun DeckSpellRow(
                 )
             }
             Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                // Dedicated top row ABOVE the spell name: pip icon + pip cost text,
+                // plus AOE and upgrade stars — never clips or vanishes when upgraded!
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(
-                        text = spell.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = StarlightWhite,
-                        maxLines = 1,
-                    )
-                    if (spell.upgradeRank > 0) {
-                        Text(
-                            text = spell.rankStars,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = BurnishedGold,
-                        )
-                    }
                     Surface(
-                        shape = RoundedCornerShape(5.dp),
+                        shape = RoundedCornerShape(50),
                         color = BurnishedGold.copy(alpha = 0.2f),
+                        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
+                        modifier = Modifier.testTag("deck_pip_${spell.id}"),
                     ) {
-                        Text(
-                            text = "${spell.pipCost}p",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = BurnishedGold,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(BurnishedGold)
+                                    .border(1.dp, StarlightWhite.copy(alpha = 0.85f), CircleShape),
+                            )
+                            Text(
+                                text = if (spell.pipCost == 1) "1 Pip" else "${spell.pipCost} Pips",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BurnishedGold,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                        }
                     }
                     if (spell.isAoe) {
                         Surface(
@@ -427,11 +480,27 @@ private fun DeckSpellRow(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ObsidianNight,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
                             )
                         }
                     }
+                    if (spell.upgradeRank > 0) {
+                        Text(
+                            text = spell.rankStars,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = BurnishedGold,
+                            maxLines = 1,
+                        )
+                    }
                 }
+                Text(
+                    text = spell.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = StarlightWhite,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -440,6 +509,9 @@ private fun DeckSpellRow(
                         text = "${spell.statSummary()} • ${spell.accuracy}%",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (spell.accuracy >= 85) HealGreen else spell.school.glowColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     if (spell.perk != CardPerk.NONE) {
                         Surface(
@@ -450,6 +522,7 @@ private fun DeckSpellRow(
                                 text = spell.perk.shortBadge,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = HealGreen,
+                                maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                             )
                         }
@@ -539,7 +612,10 @@ private fun CardForgeDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 // Rank Upgrade Panel
                 Surface(
                     shape = RoundedCornerShape(14.dp),

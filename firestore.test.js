@@ -36,6 +36,13 @@ function validProfile(uid, overrides = {}) {
     claimedDailyIds: [],
     careerCounters: [],
     claimedAchievementIds: [],
+    ownedGearIds: [],
+    equippedHatId: "",
+    equippedRobeId: "",
+    equippedBootsId: "",
+    equippedWeaponId: "",
+    equippedTomeId: "",
+    towerRecords: [],
     createdAt: past,
     updatedAt: past,
     ...overrides,
@@ -150,13 +157,15 @@ test("Wizard profile: owner CRUD succeeds, progression & legacy schools work, ba
     })
   );
 
-  // Verify CHRONOMANCY and CRYOMANCY are accepted
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      school: "CHRONOMANCY",
-      updatedAt: new Date(Date.now() - 800),
-    })
-  );
+  // Verify CHRONOMANCY, CRYOMANCY, MYTHOMANCY, NECROMANCY, and ARCANE are accepted
+  for (const s of ["CHRONOMANCY", "MYTHOMANCY", "NECROMANCY", "ARCANE"]) {
+    await assertSucceeds(
+      aliceDb.collection("users").doc(ALICE_UID).update({
+        school: s,
+        updatedAt: new Date(Date.now() - 800),
+      })
+    );
+  }
 
   // Reject cross-user read/write
   await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
@@ -171,11 +180,39 @@ test("Wizard profile: owner CRUD succeeds, progression & legacy schools work, ba
   await assertFails(aliceDb.collection("users").doc(ALICE_UID).update({ shards: -1, updatedAt: new Date(Date.now() - 500) }));
   await assertFails(aliceDb.collection("users").doc(ALICE_UID).update({ shards: 1000001, updatedAt: new Date(Date.now() - 500) }));
 
-  // Reject oversized cardUpgrades list (> 40)
-  const tooManyUpgrades = Array.from({ length: 41 }, (_, i) => `card_${i}:1:NONE`);
+  // Reject oversized cardUpgrades list (> 64)
+  const tooManyUpgrades = Array.from({ length: 65 }, (_, i) => `card_${i}:1:NONE`);
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       cardUpgrades: tooManyUpgrades,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Allow buying/equipping gear, weapons, mage books, and recording tower floors
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      ownedGearIds: ["hat_traveler_hood", "staff_pyro_cinder", "tome_adept_codex"],
+      equippedHatId: "hat_traveler_hood",
+      equippedWeaponId: "staff_pyro_cinder",
+      equippedTomeId: "tome_adept_codex",
+      towerRecords: ["dungeon_embervault:3", "tower_astral_spire:6"],
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject oversized ownedGearIds (> 80) and towerRecords (> 16)
+  const tooManyGear = Array.from({ length: 81 }, (_, i) => `gear_${i}`);
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      ownedGearIds: tooManyGear,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  const tooManyTowers = Array.from({ length: 17 }, (_, i) => `run_${i}:1`);
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      towerRecords: tooManyTowers,
       updatedAt: new Date(Date.now() - 500),
     })
   );

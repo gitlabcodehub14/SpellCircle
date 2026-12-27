@@ -48,7 +48,7 @@ data class CardUpgrade(
 
     companion object {
         const val MAX_RANK = 3
-        const val MAX_UPGRADES_STORED = 40
+        const val MAX_UPGRADES_STORED = 64
 
         fun powerMultiplierFor(rank: Int): Float = when (rank.coerceIn(0, MAX_RANK)) {
             1 -> 1.15f

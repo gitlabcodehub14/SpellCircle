@@ -10,9 +10,13 @@ import com.example.game.CounterKeys
 import com.example.game.DailyQuestDef
 import com.example.game.DuelRoom
 import com.example.game.DuelStatsDelta
+import com.example.game.DungeonTowerCatalog
+import com.example.game.GearItem
+import com.example.game.GearSlot
 import com.example.game.HangingEffect
 import com.example.game.School
 import com.example.game.SpellCatalog
+import com.example.game.TowerRunDef
 import com.example.game.WizardProfile
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -99,6 +103,13 @@ class SpellCircleRepository(
                     "claimedDailyIds" to emptyList<String>(),
                     "careerCounters" to emptyList<String>(),
                     "claimedAchievementIds" to emptyList<String>(),
+                    "ownedGearIds" to emptyList<String>(),
+                    "equippedHatId" to "",
+                    "equippedRobeId" to "",
+                    "equippedBootsId" to "",
+                    "equippedWeaponId" to "",
+                    "equippedTomeId" to "",
+                    "towerRecords" to emptyList<String>(),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
@@ -354,6 +365,163 @@ class SpellCircleRepository(
         }
     }
 
+    private fun slotFieldName(slot: GearSlot): String = when (slot) {
+        GearSlot.HAT -> "equippedHatId"
+        GearSlot.ROBE -> "equippedRobeId"
+        GearSlot.BOOTS -> "equippedBootsId"
+        GearSlot.WEAPON -> "equippedWeaponId"
+        GearSlot.TOME -> "equippedTomeId"
+    }
+
+    suspend fun buyGear(
+        userId: String,
+        profile: WizardProfile,
+        item: GearItem,
+    ): Result<Boolean> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user changed." }
+            val owned = profile.ownedGearIds.toSet()
+            if (item.id in owned) {
+                return Result.failure(IllegalStateException("You already own ${item.name}."))
+            }
+            if (owned.size >= 80) {
+                return Result.failure(IllegalStateException("Your armory satchel is full."))
+            }
+            if (profile.shards < item.priceShards) {
+                return Result.failure(IllegalStateException("Need ${item.priceShards} Astral Shards to buy ${item.name}."))
+            }
+            val nextOwned = (owned + item.id).toList()
+            val shouldAutoEquip = profile.equippedIdForSlot(item.slot).isBlank() &&
+                item.canBeEquippedBy(profile.parsedSchool)
+            val updates = mutableMapOf<String, Any>(
+                "shards" to (profile.shards - item.priceShards).coerceAtLeast(0L),
+                "ownedGearIds" to nextOwned,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            if (shouldAutoEquip) {
+                updates[slotFieldName(item.slot)] = item.id
+            }
+            db.collection("users").document(userId).update(updates).await()
+            Result.success(shouldAutoEquip)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun equipGear(
+        userId: String,
+        profile: WizardProfile,
+        item: GearItem,
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user changed." }
+            if (item.id !in profile.ownedGearIds) {
+                return Result.failure(IllegalStateException("Purchase ${item.name} in the shop first."))
+            }
+            if (!item.canBeEquippedBy(profile.parsedSchool)) {
+                return Result.failure(
+                    IllegalStateException("Requires ${item.requiredSchool?.displayName} school.")
+                )
+            }
+            db.collection("users").document(userId).update(
+                mapOf(
+                    slotFieldName(item.slot) to item.id,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun unequipSlot(
+        userId: String,
+        slot: GearSlot,
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user changed." }
+            db.collection("users").document(userId).update(
+                mapOf(
+                    slotFieldName(slot) to "",
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun recordTowerFloorOutcome(
+        userId: String,
+        profile: WizardProfile,
+        run: TowerRunDef,
+        floor: Int,
+        won: Boolean,
+        xpEarned: Long,
+        shardsEarned: Long,
+        comboDelta: DuelStatsDelta,
+        droppedGearId: String? = null,
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user changed." }
+            val today = CounterKeys.todayUtc()
+            val deltaMap = comboDelta.toMap()
+            val nextDailyMap = CounterKeys.mergeAdd(profile.parsedDailyCounters(today), deltaMap)
+            val nextClaimedDaily = profile.parsedClaimedDailyIds(today).toList()
+            val nextCareerMap = CounterKeys.mergeAdd(profile.parsedCareerCounters, deltaMap)
+
+            val updates = mutableMapOf<String, Any>(
+                "xp" to FieldValue.increment(xpEarned.coerceAtLeast(0L)),
+                "shards" to (profile.shards + shardsEarned.coerceAtLeast(0L)).coerceAtMost(1000000L),
+                "dailyDate" to today,
+                "dailyCounters" to CounterKeys.encode(nextDailyMap),
+                "claimedDailyIds" to nextClaimedDaily,
+                "careerCounters" to CounterKeys.encode(nextCareerMap),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            if (won) {
+                updates["wins"] = FieldValue.increment(1L)
+                val records = profile.parsedTowerRecords.toMutableMap()
+                val prevBest = records[run.id] ?: 0
+                if (floor > prevBest) {
+                    records[run.id] = floor.coerceAtMost(run.maxFloors)
+                    updates["towerRecords"] = DungeonTowerCatalog.encodeRecordMap(records)
+                }
+                if (droppedGearId != null && droppedGearId !in profile.ownedGearIds && profile.ownedGearIds.size < 80) {
+                    updates["ownedGearIds"] = (profile.ownedGearIds + droppedGearId).distinct().take(80)
+                }
+            } else {
+                updates["losses"] = FieldValue.increment(1L)
+            }
+            db.collection("users").document(userId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     fun observeMyRooms(userId: String): Flow<List<DuelRoom>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user changed." }
@@ -418,10 +586,10 @@ class SpellCircleRepository(
                 "hostUid" to uid,
                 "hostName" to cleanName,
                 "hostSchool" to school.name,
-                "hostHp" to school.baseHp.toLong(),
-                "hostMaxHp" to school.baseHp.toLong(),
+                "hostHp" to profile.effectiveMaxHp().toLong(),
+                "hostMaxHp" to profile.effectiveMaxHp().toLong(),
                 "hostPips" to 2L,
-                "hostPowerPips" to 1L,
+                "hostPowerPips" to 0L,
                 "hostEffects" to emptyList<String>(),
                 "guestUid" to "",
                 "guestName" to "",
@@ -429,7 +597,7 @@ class SpellCircleRepository(
                 "guestHp" to 0L,
                 "guestMaxHp" to 0L,
                 "guestPips" to 2L,
-                "guestPowerPips" to 1L,
+                "guestPowerPips" to 0L,
                 "guestEffects" to emptyList<String>(),
                 "memberUids" to listOf(uid),
                 "turnUid" to uid,
@@ -479,8 +647,8 @@ class SpellCircleRepository(
                     "guestUid" to uid,
                     "guestName" to cleanName,
                     "guestSchool" to school.name,
-                    "guestHp" to school.baseHp.toLong(),
-                    "guestMaxHp" to school.baseHp.toLong(),
+                    "guestHp" to profile.effectiveMaxHp().toLong(),
+                    "guestMaxHp" to profile.effectiveMaxHp().toLong(),
                     "guestEffects" to emptyList<String>(),
                     "memberUids" to listOf(room.hostUid, uid),
                     "status" to "active",
