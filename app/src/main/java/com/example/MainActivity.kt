@@ -70,10 +70,13 @@ import com.example.ui.screens.CampaignScreen
 import com.example.ui.screens.CitadelHomeScreen
 import com.example.ui.screens.DeckBuilderScreen
 import com.example.ui.screens.DuelArenaScreen
+import com.example.ui.screens.ExplorationHubScreen
 import com.example.ui.screens.FriendsLobbyScreen
+import com.example.ui.screens.HubDestination
 import com.example.ui.screens.PetGuildScreen
 import com.example.ui.screens.QuestsScreen
 import com.example.ui.screens.ShopArmoryScreen
+import com.example.ui.screens.TournamentScreen
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.MistLavender
 import com.example.ui.theme.ObsidianNight
@@ -210,10 +213,24 @@ private fun AuthenticatedSpellCircle(
     val duelState by viewModel.duelState.collectAsStateWithLifecycle()
     val feedback by viewModel.feedbackMessage.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val hubPosition by viewModel.hubPosition.collectAsStateWithLifecycle()
+    val hubPlayers by viewModel.hubPlayers.collectAsStateWithLifecycle()
+    val devHubConfig by viewModel.devHubConfig.collectAsStateWithLifecycle()
 
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.CITADEL) }
     var showArmory by rememberSaveable { mutableStateOf(false) }
     var showPetGuild by rememberSaveable { mutableStateOf(false) }
+    var showTournament by rememberSaveable { mutableStateOf(false) }
+    var showExploreHub by rememberSaveable { mutableStateOf(false) }
+    var campaignInitialTowers by rememberSaveable { mutableStateOf(false) }
+    var returnToHubAfterOverlay by rememberSaveable { mutableStateOf(false) }
+    var devUnlocked by rememberSaveable { mutableStateOf(false) }
+    var showDevPasscode by remember { mutableStateOf(false) }
+    var showDevMenu by remember { mutableStateOf(false) }
+
+    val triggerSecretDev: () -> Unit = {
+        if (devUnlocked) showDevMenu = true else showDevPasscode = true
+    }
 
     LaunchedEffect(feedback) {
         feedback?.let { msg ->
@@ -234,6 +251,7 @@ private fun AuthenticatedSpellCircle(
                 onPassTurn = viewModel::passTurn,
                 onStartCampaignStage = viewModel::startCampaignStage,
                 onStartTowerFloor = viewModel::startTowerFloor,
+                onStartTournamentMatch = viewModel::startTournamentMatch,
                 onLeaveDuel = viewModel::forfeitOrCloseActiveDuel,
                 onShowMessage = { msg ->
                     scope.launchSnackbar(snackbarHostState, msg)
@@ -247,6 +265,112 @@ private fun AuthenticatedSpellCircle(
                     .align(Alignment.TopCenter)
                     .padding(top = 64.dp),
             )
+        }
+        return
+    }
+
+    // Full-screen 2.5D Joystick Exploration Hub
+    val hubProfile = (profileState as? UiState.Success)?.data
+    val inExplorationHub = showExploreHub && hubProfile != null
+    androidx.compose.runtime.DisposableEffect(inExplorationHub) {
+        if (inExplorationHub) {
+            viewModel.startHubPresence()
+        }
+        onDispose {
+            if (inExplorationHub) {
+                viewModel.stopHubPresence()
+            }
+        }
+    }
+    if (inExplorationHub && hubProfile != null) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            ExplorationHubScreen(
+                profile = hubProfile,
+                initialX = hubPosition.first,
+                initialY = hubPosition.second,
+                otherPlayers = hubPlayers,
+                devConfig = devHubConfig,
+                onPositionChanged = viewModel::updateHubPosition,
+                onSyncPresence = viewModel::syncHubPresence,
+                onOpenDestination = { dest ->
+                    showExploreHub = false
+                    when (dest) {
+                        HubDestination.CAMPAIGN -> {
+                            campaignInitialTowers = false
+                            selectedTab = MainTab.CAMPAIGN
+                            returnToHubAfterOverlay = false
+                        }
+                        HubDestination.TOWERS -> {
+                            campaignInitialTowers = true
+                            selectedTab = MainTab.CAMPAIGN
+                            returnToHubAfterOverlay = false
+                        }
+                        HubDestination.SHOP -> {
+                            returnToHubAfterOverlay = true
+                            showArmory = true
+                        }
+                        HubDestination.PET_GUILD -> {
+                            returnToHubAfterOverlay = true
+                            showPetGuild = true
+                        }
+                        HubDestination.FRIENDS -> {
+                            selectedTab = MainTab.FRIENDS
+                            returnToHubAfterOverlay = false
+                        }
+                        HubDestination.DECK_FORGE -> {
+                            selectedTab = MainTab.DECK
+                            returnToHubAfterOverlay = false
+                        }
+                        HubDestination.TOURNAMENT -> {
+                            returnToHubAfterOverlay = true
+                            showTournament = true
+                        }
+                    }
+                },
+                onStartStage = { stageId ->
+                    viewModel.startCampaignStage(stageId)
+                },
+                onSecretDevTrigger = triggerSecretDev,
+                onBack = { showExploreHub = false },
+            )
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 64.dp),
+            )
+            if (showDevPasscode) {
+                com.example.ui.components.DevPasscodeDialog(
+                    onUnlocked = {
+                        devUnlocked = true
+                        showDevPasscode = false
+                        showDevMenu = true
+                    },
+                    onDismiss = { showDevPasscode = false },
+                )
+            }
+            if (showDevMenu) {
+                com.example.ui.components.DevMenuOverlay(
+                    profile = hubProfile,
+                    devConfig = devHubConfig,
+                    isBusy = busy,
+                    onUpdateDevConfig = viewModel::updateDevHubConfig,
+                    onOpenExploreHub = { showExploreHub = true },
+                    onResetHubPosition = viewModel::resetHubPosition,
+                    onGrantShards = viewModel::devGrantShards,
+                    onGrantPetShards = viewModel::devGrantPetShards,
+                    onGrantXp = viewModel::devGrantXp,
+                    onUnlockPetGuild = viewModel::devUnlockPetGuild,
+                    onUnlockAllPets = viewModel::devUnlockAllPets,
+                    onUnlockAllGear = viewModel::devUnlockAllGear,
+                    onAdvanceStage = viewModel::devAdvanceStage,
+                    onUnlockAllStages = viewModel::devUnlockAllStages,
+                    onLockAndClose = {
+                        devUnlocked = false
+                        showDevMenu = false
+                        viewModel.updateDevHubConfig(com.example.ui.components.DevHubConfig())
+                    },
+                    onDismiss = { showDevMenu = false },
+                )
+            }
         }
         return
     }
@@ -269,10 +393,11 @@ private fun AuthenticatedSpellCircle(
                         MainTab.entries.forEach { tab ->
                             val selected = selectedTab == tab
                             NavigationBarItem(
-                                selected = selected && !showArmory && !showPetGuild,
+                                selected = selected && !showArmory && !showPetGuild && !showTournament,
                                 onClick = {
                                     showArmory = false
                                     showPetGuild = false
+                                    showTournament = false
                                     selectedTab = tab
                                 },
                                 icon = {
@@ -316,10 +441,11 @@ private fun AuthenticatedSpellCircle(
                         MainTab.entries.forEach { tab ->
                             val selected = selectedTab == tab
                             NavigationRailItem(
-                                selected = selected && !showArmory && !showPetGuild,
+                                selected = selected && !showArmory && !showPetGuild && !showTournament,
                                 onClick = {
                                     showArmory = false
                                     showPetGuild = false
+                                    showTournament = false
                                     selectedTab = tab
                                 },
                                 icon = {
@@ -388,7 +514,13 @@ private fun AuthenticatedSpellCircle(
                                     onBuyGear = viewModel::buyGear,
                                     onEquipGear = viewModel::equipGear,
                                     onUnequipSlot = viewModel::unequipSlot,
-                                    onBack = { showArmory = false },
+                                    onBack = {
+                                        showArmory = false
+                                        if (returnToHubAfterOverlay) {
+                                            returnToHubAfterOverlay = false
+                                            showExploreHub = true
+                                        }
+                                    },
                                 )
                             } else if (showPetGuild) {
                                 PetGuildScreen(
@@ -397,28 +529,67 @@ private fun AuthenticatedSpellCircle(
                                     onUnlockGuild = viewModel::unlockPetGuild,
                                     onAwardMinigameShards = viewModel::awardPetMinigameShards,
                                     onBuyPet = viewModel::buyPet,
+                                    onBreedHatch = viewModel::breedAndHatchPets,
                                     onEquipPet = viewModel::equipPet,
                                     onUnequipPet = viewModel::unequipPet,
-                                    onBack = { showPetGuild = false },
+                                    onBack = {
+                                        showPetGuild = false
+                                        if (returnToHubAfterOverlay) {
+                                            returnToHubAfterOverlay = false
+                                            showExploreHub = true
+                                        }
+                                    },
+                                )
+                            } else if (showTournament) {
+                                TournamentScreen(
+                                    profile = profile,
+                                    isBusy = busy,
+                                    onStartMatch = viewModel::startTournamentMatch,
+                                    onClaimReward = viewModel::claimTournamentReward,
+                                    onEquipCardBack = viewModel::equipCardBack,
+                                    onResetBracket = viewModel::resetTournamentBracket,
+                                    onBack = {
+                                        showTournament = false
+                                        if (returnToHubAfterOverlay) {
+                                            returnToHubAfterOverlay = false
+                                            showExploreHub = true
+                                        }
+                                    },
                                 )
                             } else {
                                 when (selectedTab) {
                                     MainTab.CITADEL -> CitadelHomeScreen(
                                         profile = profile,
                                         onStartCampaignStage = viewModel::startCampaignStage,
-                                        onGoToCampaign = { selectedTab = MainTab.CAMPAIGN },
+                                        onGoToCampaign = {
+                                            campaignInitialTowers = false
+                                            selectedTab = MainTab.CAMPAIGN
+                                        },
                                         onGoToQuests = { selectedTab = MainTab.QUESTS },
                                         onGoToFriends = { selectedTab = MainTab.FRIENDS },
                                         onGoToDeck = { selectedTab = MainTab.DECK },
-                                        onGoToArmory = { showArmory = true },
-                                        onGoToPetGuild = { showPetGuild = true },
+                                        onGoToArmory = {
+                                            returnToHubAfterOverlay = false
+                                            showArmory = true
+                                        },
+                                        onGoToPetGuild = {
+                                            returnToHubAfterOverlay = false
+                                            showPetGuild = true
+                                        },
+                                        onGoToTournament = {
+                                            returnToHubAfterOverlay = false
+                                            showTournament = true
+                                        },
+                                        onExploreHub = { showExploreHub = true },
                                         onUpdateIdentity = viewModel::updateWizardIdentity,
                                         onSignOut = { signOutUser() },
+                                        onSecretDevTrigger = triggerSecretDev,
                                     )
                                     MainTab.CAMPAIGN -> CampaignScreen(
                                         profile = profile,
                                         onStartStage = viewModel::startCampaignStage,
                                         onStartTowerFloor = viewModel::startTowerFloor,
+                                        initialShowTowers = campaignInitialTowers,
                                     )
                                     MainTab.QUESTS -> QuestsScreen(
                                         profile = profile,
@@ -442,6 +613,7 @@ private fun AuthenticatedSpellCircle(
                                         onCraftPerk = viewModel::craftCardPerk,
                                         onOpenArmory = { showArmory = true },
                                         onOpenPetGuild = { showPetGuild = true },
+                                        onEquipCardBack = viewModel::equipCardBack,
                                     )
                                 }
                             }
@@ -449,6 +621,44 @@ private fun AuthenticatedSpellCircle(
                     }
                 }
             }
+        }
+        val rootProfile = (profileState as? UiState.Success)?.data
+        if (showDevPasscode) {
+            com.example.ui.components.DevPasscodeDialog(
+                onUnlocked = {
+                    devUnlocked = true
+                    showDevPasscode = false
+                    showDevMenu = true
+                },
+                onDismiss = { showDevPasscode = false },
+            )
+        }
+        if (showDevMenu && rootProfile != null) {
+            com.example.ui.components.DevMenuOverlay(
+                profile = rootProfile,
+                devConfig = devHubConfig,
+                isBusy = busy,
+                onUpdateDevConfig = viewModel::updateDevHubConfig,
+                onOpenExploreHub = {
+                    showDevMenu = false
+                    showExploreHub = true
+                },
+                onResetHubPosition = viewModel::resetHubPosition,
+                onGrantShards = viewModel::devGrantShards,
+                onGrantPetShards = viewModel::devGrantPetShards,
+                onGrantXp = viewModel::devGrantXp,
+                onUnlockPetGuild = viewModel::devUnlockPetGuild,
+                onUnlockAllPets = viewModel::devUnlockAllPets,
+                onUnlockAllGear = viewModel::devUnlockAllGear,
+                onAdvanceStage = viewModel::devAdvanceStage,
+                onUnlockAllStages = viewModel::devUnlockAllStages,
+                onLockAndClose = {
+                    devUnlocked = false
+                    showDevMenu = false
+                    viewModel.updateDevHubConfig(com.example.ui.components.DevHubConfig())
+                },
+                onDismiss = { showDevMenu = false },
+            )
         }
     }
 }

@@ -236,47 +236,52 @@ fun HpBarMeter(
     accentColor: Color,
     modifier: Modifier = Modifier,
     barHeight: Dp = 12.dp,
+    compact: Boolean = false,
 ) {
     val fraction by animateFloatAsState(
         targetValue = if (maxHp <= 0) 0f else (hp.toFloat() / maxHp.toFloat()).coerceIn(0f, 1f),
         animationSpec = spring(stiffness = 220f),
         label = "hp_fraction",
     )
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 3.dp)) {
+        if (!compact) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Favorite,
-                    contentDescription = "Health",
-                    tint = if (fraction < 0.3f) DamageRed else HealGreen,
-                    modifier = Modifier.size(13.dp),
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Favorite,
+                        contentDescription = "Health",
+                        tint = if (fraction < 0.3f) DamageRed else HealGreen,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = "$hp / $maxHp",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = StarlightWhite,
+                    )
+                }
                 Text(
-                    text = "$hp / $maxHp",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = StarlightWhite,
+                    text = "${(fraction * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MistLavender,
                 )
             }
-            Text(
-                text = "${(fraction * 100).toInt()}%",
-                style = MaterialTheme.typography.labelSmall,
-                color = MistLavender,
-            )
         }
+        val effectiveHeight = if (compact) 14.dp else barHeight
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(barHeight)
+                .height(effectiveHeight)
                 .clip(RoundedCornerShape(50))
                 .background(HealthTrack)
                 .border(1.dp, ArcaneOutline.copy(alpha = 0.5f), RoundedCornerShape(50)),
+            contentAlignment = Alignment.CenterStart,
         ) {
             Box(
                 modifier = Modifier
@@ -293,6 +298,18 @@ fun HpBarMeter(
                         )
                     ),
             )
+            if (compact) {
+                Text(
+                    text = "$hp / $maxHp",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = StarlightWhite,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 6.dp),
+                )
+            }
         }
     }
 }
@@ -302,10 +319,11 @@ fun PipRow(
     regularPips: Int,
     powerPips: Int,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val total = (regularPips + powerPips).coerceAtMost(SpellEngine.MAX_PIPS)
@@ -320,14 +338,18 @@ fun PipRow(
                 },
                 label = "pip_fill",
             )
-            val dotSize = if (isPower) 13.dp else 10.dp
+            val dotSize = if (compact) {
+                if (isPower) 10.dp else 8.dp
+            } else {
+                if (isPower) 13.dp else 10.dp
+            }
             Box(
                 modifier = Modifier
                     .size(dotSize)
                     .clip(CircleShape)
                     .background(fill)
                     .border(
-                        width = if (isPower) 1.5.dp else 1.dp,
+                        width = if (isPower) 1.2.dp else 0.8.dp,
                         color = when {
                             isPower -> StarlightWhite
                             isRegular -> MistLavender
@@ -337,11 +359,12 @@ fun PipRow(
                     ),
             )
         }
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(if (compact) 2.dp else 4.dp))
         Text(
             text = if (powerPips > 0) "${regularPips}+${powerPips}★" else "$regularPips",
             style = MaterialTheme.typography.labelSmall,
             color = if (powerPips > 0) PipPower else MistLavender,
+            maxLines = 1,
         )
     }
 }
@@ -409,6 +432,7 @@ fun SpellCardTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     matchup: MatchupKind = MatchupKind.NEUTRAL,
+    compact: Boolean = false,
 ) {
     val borderColor = when {
         selected -> BurnishedGold
@@ -417,13 +441,13 @@ fun SpellCardTile(
         else -> ArcaneOutline.copy(alpha = 0.45f)
     }
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(if (compact) 13.dp else 16.dp),
         color = TwilightSurface,
-        border = BorderStroke(if (selected) 2.5.dp else 1.5.dp, borderColor),
+        border = BorderStroke(if (selected) 2.5.dp else 1.2.dp, borderColor),
         tonalElevation = if (selected) 8.dp else 2.dp,
         modifier = modifier
-            .width(134.dp)
-            .height(198.dp)
+            .width(if (compact) 108.dp else 134.dp)
+            .height(if (compact) 136.dp else 198.dp)
             .alpha(if (affordable || selected) 1f else 0.56f)
             .clickable(onClick = onClick),
     ) {
@@ -432,10 +456,10 @@ fun SpellCardTile(
                 .fillMaxWidth()
                 .background(
                     Brush.verticalGradient(
-                        listOf(spell.school.containerColor, ObsidianNight.copy(alpha = 0.94f))
+                        listOf(spell.school.containerColor.copy(alpha = 0.92f), ObsidianNight.copy(alpha = 0.95f))
                     )
                 )
-                .padding(10.dp),
+                .padding(if (compact) 6.dp else 10.dp),
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -448,7 +472,7 @@ fun SpellCardTile(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(26.dp)
+                            .size(if (compact) 22.dp else 26.dp)
                             .clip(CircleShape)
                             .background(if (affordable) BurnishedGold else PipEmpty)
                             .border(1.dp, StarlightWhite.copy(alpha = 0.6f), CircleShape),
@@ -456,14 +480,14 @@ fun SpellCardTile(
                     ) {
                         Text(
                             text = spell.pipCost.toString(),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             color = if (affordable) ObsidianNight else MistLavender,
                             fontWeight = FontWeight.Bold,
                         )
                     }
                     if (spell.isAoe) {
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
+                            shape = RoundedCornerShape(5.dp),
                             color = BurnishedGold.copy(alpha = 0.24f),
                             border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.8f)),
                         ) {
@@ -472,43 +496,43 @@ fun SpellCardTile(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = BurnishedGold,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                             )
                         }
                     } else {
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
+                            shape = RoundedCornerShape(5.dp),
                             color = ObsidianNight.copy(alpha = 0.65f),
                         ) {
                             Text(
                                 text = "${spell.accuracy}%",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (spell.accuracy >= 85) HealGreen else MistLavender,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                             )
                         }
                     }
                 }
 
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(if (compact) 3.dp else 6.dp))
 
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(if (compact) 28.dp else 44.dp)
                         .clip(CircleShape)
                         .background(spell.school.primaryColor.copy(alpha = 0.2f))
-                        .border(1.5.dp, spell.school.primaryColor.copy(alpha = 0.7f), CircleShape),
+                        .border(1.2.dp, spell.school.primaryColor.copy(alpha = 0.7f), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = spellSchoolIcon(spell.school),
                         contentDescription = spell.school.displayName,
                         tint = spell.school.glowColor,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(if (compact) 16.dp else 24.dp),
                     )
                 }
 
-                if (spell.upgradeRank > 0 || spell.perk != CardPerk.NONE) {
+                if (!compact && (spell.upgradeRank > 0 || spell.perk != CardPerk.NONE)) {
                     Spacer(Modifier.height(3.dp))
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -536,19 +560,20 @@ fun SpellCardTile(
                         }
                     }
                 } else {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(if (compact) 3.dp else 6.dp))
                 }
 
                 Text(
                     text = spell.name,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+                    fontWeight = if (compact) FontWeight.SemiBold else FontWeight.Normal,
                     color = StarlightWhite,
                     textAlign = TextAlign.Center,
-                    maxLines = 2,
+                    maxLines = if (compact) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
 
-                if (spell.traitTag.isNotBlank()) {
+                if (!compact && spell.traitTag.isNotBlank()) {
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = spell.traitTag,
@@ -562,13 +587,13 @@ fun SpellCardTile(
                 Spacer(Modifier.weight(1f))
 
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(7.dp),
                     color = spell.school.primaryColor.copy(alpha = 0.22f),
                     border = BorderStroke(1.dp, spell.school.primaryColor.copy(alpha = 0.5f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = if (compact) 2.dp else 4.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -576,9 +601,9 @@ fun SpellCardTile(
                             imageVector = spellCategoryIcon(spell.category),
                             contentDescription = null,
                             tint = spell.school.glowColor,
-                            modifier = Modifier.size(11.dp),
+                            modifier = Modifier.size(if (compact) 10.dp else 11.dp),
                         )
-                        Spacer(Modifier.width(3.dp))
+                        Spacer(Modifier.width(2.dp))
                         Text(
                             text = spell.statSummary(),
                             style = MaterialTheme.typography.labelSmall,
@@ -589,18 +614,18 @@ fun SpellCardTile(
                     }
                 }
 
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(1.dp))
                 val footerText = when {
-                    matchup == MatchupKind.BOOST -> "↑ BOOST +25%"
-                    matchup == MatchupKind.WEAK -> "↓ WEAK -15%"
-                    matchup == MatchupKind.RESIST -> "↓ RESIST -15%"
+                    matchup == MatchupKind.BOOST -> if (compact) "↑ +25%" else "↑ BOOST +25%"
+                    matchup == MatchupKind.WEAK -> if (compact) "↓ -15%" else "↓ WEAK -15%"
+                    matchup == MatchupKind.RESIST -> if (compact) "↓ -15%" else "↓ RESIST -15%"
                     spell.isAoe -> "${spell.accuracy}% • ${spell.school.shortName.uppercase()}"
-                    else -> spell.school.shortName.uppercase()
+                    else -> if (compact && spell.upgradeRank > 0) "${spell.school.shortName.uppercase()} ${spell.rankStars}" else spell.school.shortName.uppercase()
                 }
                 val footerColor = when (matchup) {
                     MatchupKind.BOOST -> HealGreen
                     MatchupKind.WEAK, MatchupKind.RESIST -> FizzleAmber
-                    MatchupKind.NEUTRAL -> DimRuneGray
+                    MatchupKind.NEUTRAL -> if (compact && spell.upgradeRank > 0) BurnishedGold else DimRuneGray
                 }
                 Text(
                     text = footerText,
@@ -608,6 +633,7 @@ fun SpellCardTile(
                     color = footerColor,
                     fontWeight = if (matchup != MatchupKind.NEUTRAL) FontWeight.Bold else FontWeight.Normal,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

@@ -78,13 +78,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.game.HatchOutcome
 import com.example.game.PetCatalog
 import com.example.game.PetDef
 import com.example.game.PetGuildRules
 import com.example.game.WizardProfile
 import com.example.ui.components.AnimatedSpriteView
-import com.example.ui.components.AsyncDrawableImage
-import com.example.ui.components.CustomAssetsShowcaseDialog
 import com.example.ui.components.PetDetailDialog
 import com.example.ui.components.SchoolBadge
 import com.example.ui.theme.ArcaneOutline
@@ -105,8 +104,8 @@ import kotlin.math.abs
 
 private enum class PetGuildTab(val label: String) {
     PETS("Pets"),
-    MINIGAMES("Minigames"),
-    GALLERY("Sprites"),
+    HATCHERY("Hatch"),
+    MINIGAMES("Games"),
 }
 
 @Composable
@@ -116,6 +115,7 @@ fun PetGuildScreen(
     onUnlockGuild: () -> Unit,
     onAwardMinigameShards: (Int) -> Unit,
     onBuyPet: (PetDef) -> Unit,
+    onBreedHatch: (PetDef, PetDef, (Result<HatchOutcome>) -> Unit) -> Unit,
     onEquipPet: (PetDef) -> Unit,
     onUnequipPet: () -> Unit,
     onBack: () -> Unit,
@@ -124,7 +124,6 @@ fun PetGuildScreen(
 
     var activeTab by remember { mutableStateOf(PetGuildTab.PETS) }
     var inspectedPet by remember { mutableStateOf<PetDef?>(null) }
-    var showGalleryDialog by remember { mutableStateOf(false) }
 
     val requirements = remember(profile) { PetGuildRules.requirementsFor(profile) }
     val canUnlock = remember(requirements) { requirements.all { it.met } }
@@ -312,15 +311,6 @@ fun PetGuildScreen(
                                     else "Complete All 3 Trials to Unlock"
                                 )
                             }
-
-                            OutlinedButton(
-                                onClick = { showGalleryDialog = true },
-                                modifier = Modifier.fillMaxWidth().testTag("pet_guild_preview_models"),
-                            ) {
-                                Icon(Icons.Filled.Collections, contentDescription = null, tint = AstralCyan, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Preview Custom Models & Sprites", color = AstralCyan)
-                            }
                         }
                     }
                 }
@@ -376,9 +366,9 @@ fun PetGuildScreen(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = "${pet.pricePetShards} Pet Shards",
+                                        text = if (pet.isHatchOnly) "Hatch Only" else "${pet.pricePetShards} Pet Shards",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = AstralCyan,
+                                        color = if (pet.isHatchOnly) Color(0xFFD08BFF) else AstralCyan,
                                     )
                                 }
                             }
@@ -466,6 +456,55 @@ fun PetGuildScreen(
                             }
                         }
 
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color(0xFF281940),
+                                border = BorderStroke(1.2.dp, Color(0xFFD08BFF).copy(alpha = 0.7f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { activeTab = PetGuildTab.HATCHERY }
+                                    .testTag("open_hatchery_banner"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFFD08BFF).copy(alpha = 0.2f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = Color(0xFFD08BFF), modifier = Modifier.size(22.dp))
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Breed & Hatch Mystical Pets",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = StarlightWhite,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Text(
+                                            text = "${PetCatalog.mysticalPets.count { it.id in profile.ownedPetIds }}/${PetCatalog.mysticalPets.size} mystical hybrids unlocked",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MistLavender,
+                                        )
+                                    }
+                                    Button(
+                                        onClick = { activeTab = PetGuildTab.HATCHERY },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD08BFF), contentColor = ObsidianNight),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        modifier = Modifier.height(48.dp),
+                                    ) {
+                                        Text("Hatch", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+
                         items(PetCatalog.allPets, key = { it.id }) { pet ->
                             val isOwned = pet.id in profile.ownedPetIds
                             val isEquipped = profile.equippedPetId == pet.id && isOwned
@@ -478,11 +517,24 @@ fun PetGuildScreen(
                                 isBusy = isBusy,
                                 onInspect = { inspectedPet = pet },
                                 onBuy = { onBuyPet(pet) },
+                                onGoToHatchery = { activeTab = PetGuildTab.HATCHERY },
                                 onEquip = { onEquipPet(pet) },
                             )
                         }
                         item { Spacer(Modifier.height(16.dp)) }
                     }
+                }
+
+                PetGuildTab.HATCHERY -> {
+                    PetBreedingContent(
+                        profile = profile,
+                        isBusy = isBusy,
+                        onBreedHatch = onBreedHatch,
+                        onEquipPet = onEquipPet,
+                        onInspectPet = { inspectedPet = it },
+                        onGoToPetsShop = { activeTab = PetGuildTab.PETS },
+                        onGoToMinigames = { activeTab = PetGuildTab.MINIGAMES },
+                    )
                 }
 
                 PetGuildTab.MINIGAMES -> {
@@ -500,70 +552,6 @@ fun PetGuildScreen(
                         item { Spacer(Modifier.height(16.dp)) }
                     }
                 }
-
-                PetGuildTab.GALLERY -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        item {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = TwilightSurface,
-                                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.6f)),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Text(
-                                        text = "Animated Sprite Showcase",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = BurnishedGold,
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .aspectRatio(16f / 9f)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(ObsidianNight),
-                                    ) {
-                                        AnimatedSpriteView(
-                                            assetGifPath = "sprites/showcase_sheet.gif",
-                                            fallbackRes = R.drawable.img_custom_assets_sheet,
-                                            contentDescription = "Animated custom models showcase",
-                                            scaleType = ImageView.ScaleType.FIT_CENTER,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .aspectRatio(16f / 9f)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(ObsidianNight),
-                                    ) {
-                                        AsyncDrawableImage(
-                                            resId = R.drawable.img_custom_assets_sheet,
-                                            contentDescription = "Custom models reference sheet",
-                                            contentScale = ContentScale.Fit,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
-                                    }
-                                    Button(
-                                        onClick = { showGalleryDialog = true },
-                                        colors = ButtonDefaults.buttonColors(containerColor = BurnishedGold, contentColor = ObsidianNight),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Text("Open Full Sprite Viewer")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -576,15 +564,11 @@ fun PetGuildScreen(
             isOwned = owned,
             isEquipped = equipped,
             canAfford = profile.petShards >= pet.pricePetShards,
-            onBuy = if (profile.petGuildUnlocked && !owned) ({ onBuyPet(pet) }) else null,
+            onBuy = if (profile.petGuildUnlocked && !owned && !pet.isHatchOnly) ({ onBuyPet(pet) }) else null,
             onEquip = if (profile.petGuildUnlocked && owned && !equipped) ({ onEquipPet(pet) }) else null,
             onUnequip = if (equipped) onUnequipPet else null,
             onDismiss = { inspectedPet = null },
         )
-    }
-
-    if (showGalleryDialog) {
-        CustomAssetsShowcaseDialog(onDismiss = { showGalleryDialog = false })
     }
 }
 
@@ -598,6 +582,7 @@ private fun PetShopCard(
     isBusy: Boolean,
     onInspect: () -> Unit,
     onBuy: () -> Unit,
+    onGoToHatchery: () -> Unit,
     onEquip: () -> Unit,
 ) {
     Surface(
@@ -745,6 +730,19 @@ private fun PetShopCard(
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                         ) {
                             Text("Equip")
+                        }
+                    }
+                    pet.isHatchOnly -> {
+                        Button(
+                            onClick = onGoToHatchery,
+                            enabled = !isBusy,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD08BFF), contentColor = ObsidianNight),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier.height(48.dp).testTag("hatch_pet_${pet.id}"),
+                        ) {
+                            Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Hatch", fontWeight = FontWeight.Bold)
                         }
                     }
                     else -> {

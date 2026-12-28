@@ -74,6 +74,7 @@ data class PetDef(
     val grantedSpellIds: List<String>,
     val activeAbility: PetAbility,
     val lore: String,
+    val isHatchOnly: Boolean = false,
 ) {
     fun grantedSpells(): List<SpellCard> =
         grantedSpellIds.mapNotNull { PetSpellCatalog.findById(it) ?: SpellCatalog.findById(it) }
@@ -150,6 +151,77 @@ object PetSpellCatalog {
             durationTurns = 2,
             traitTag = "PET • REGEN",
             description = "Warm forest spores restore 130 HP plus 45 HP/turn for 2 rounds.",
+        ),
+        SpellCard(
+            id = "pet_tempest_ember",
+            name = "Tempest Ember",
+            school = SpellSchool.ELECTROMANCY,
+            category = SpellCategory.ATTACK_DOT,
+            pipCost = 3,
+            accuracy = 88,
+            power = 235,
+            dotPerTurn = 50,
+            durationTurns = 2,
+            traitTag = "MYSTICAL • AOE",
+            description = "Tempest Phoenix strikes with lightning-forged ash that crackles for 2 turns.",
+        ),
+        SpellCard(
+            id = "pet_void_prophecy",
+            name = "Void Prophecy",
+            school = SpellSchool.NECROMANCY,
+            category = SpellCategory.DRAIN,
+            pipCost = 2,
+            accuracy = 92,
+            power = 205,
+            traitTag = "MYSTICAL • DRAIN",
+            description = "Astral Cheshire bends fate through shadow and drains 50% as HP.",
+        ),
+        SpellCard(
+            id = "pet_sylvan_bloom",
+            name = "Sylvan Stitch",
+            school = SpellSchool.CHRONOMANCY,
+            category = SpellCategory.HEAL_OVER_TIME,
+            pipCost = 2,
+            accuracy = 98,
+            power = 165,
+            dotPerTurn = 50,
+            durationTurns = 2,
+            traitTag = "MYSTICAL • REGEN",
+            description = "Gossamer Dryad weaves living silk to heal 165 HP plus 50 HP/turn.",
+        ),
+        SpellCard(
+            id = "pet_umbral_corona",
+            name = "Umbral Corona",
+            school = SpellSchool.PYROMANCY,
+            category = SpellCategory.DRAIN,
+            pipCost = 3,
+            accuracy = 88,
+            power = 225,
+            traitTag = "MYSTICAL • ECLIPSE",
+            description = "Eclipse Oracle rains black flame and siphons half the damage as HP.",
+        ),
+        SpellCard(
+            id = "pet_glacier_ward",
+            name = "Abyssal Frost Wall",
+            school = SpellSchool.CRYOMANCY,
+            category = SpellCategory.ATTACK,
+            pipCost = 2,
+            accuracy = 90,
+            power = 195,
+            traitTag = "MYSTICAL • FROST",
+            description = "Glacier Kraken unleashes pressurized rime that chills enemy momentum.",
+        ),
+        SpellCard(
+            id = "pet_starlight_ray",
+            name = "Starlight Apotheosis",
+            school = SpellSchool.ARCANE,
+            category = SpellCategory.ATTACK,
+            pipCost = 3,
+            accuracy = 96,
+            power = 250,
+            bonusHeal = 75,
+            traitTag = "CELESTIAL • AURA",
+            description = "Celestial Archon rains golden starlight dealing 250 neutral damage & healing 75 HP.",
         ),
     )
 
@@ -356,10 +428,362 @@ object PetCatalog {
             ),
             lore = "Summoned directly from embers, it surges back whenever you feed it your pips.",
         ),
+        // ---- Hatch-Only Mystical & Celestial Companions ----
+        PetDef(
+            id = "pet_storm_phoenix",
+            name = "Tempest Phoenix",
+            typeLabel = "Mystical Hybrid",
+            school = School.ELECTROMANCY,
+            rarity = "Mystical",
+            pricePetShards = 0,
+            portraitRes = R.drawable.img_spell_phoenix,
+            animatedGifAsset = "sprites/anim_spell_phoenix.gif",
+            magicStats = PetMagicStats(
+                power = 16,
+                guard = 7,
+                focus = 10,
+                pipSynergy = 11,
+                hpBonus = 95,
+                shieldBonus = 5,
+                accuracyBonus = 6,
+                critBonus = 12,
+            ),
+            grantedSpellIds = listOf("pet_tempest_ember"),
+            activeAbility = PetAbility(
+                id = "tempest_phoenix_nova",
+                name = "Thunder-Ash Nova",
+                pipCost = 2,
+                cooldownRounds = 3,
+                effectSummary = "Uses 2 of your pips: 215 Storm AOE + 45/turn burn across all foes.",
+                spellSchool = SpellSchool.ELECTROMANCY,
+                category = SpellCategory.ATTACK_DOT,
+                power = 215,
+                dotPerTurn = 45,
+                durationTurns = 2,
+                targetAllEnemies = true,
+            ),
+            lore = "Hatched from lightning and ember; its feathers crackle before bursting into solar storms.",
+            isHatchOnly = true,
+        ),
+        PetDef(
+            id = "pet_astral_cheshire",
+            name = "Astral Cheshire",
+            typeLabel = "Mystical Hybrid",
+            school = School.NECROMANCY,
+            rarity = "Mystical",
+            pricePetShards = 0,
+            portraitRes = R.drawable.img_pet_cheshire_cat,
+            animatedGifAsset = "sprites/anim_pet_cheshire_cat.gif",
+            magicStats = PetMagicStats(
+                power = 13,
+                guard = 8,
+                focus = 11,
+                pipSynergy = 13,
+                hpBonus = 100,
+                shieldBonus = 6,
+                accuracyBonus = 9,
+                critBonus = 10,
+            ),
+            grantedSpellIds = listOf("pet_void_prophecy"),
+            activeAbility = PetAbility(
+                id = "astral_cat_rift",
+                name = "Star-Grin Rift",
+                pipCost = 2,
+                cooldownRounds = 2,
+                effectSummary = "Uses 2 of your pips: guaranteed 205 Necromancy drain restoring 50% HP.",
+                spellSchool = SpellSchool.NECROMANCY,
+                category = SpellCategory.DRAIN,
+                power = 205,
+            ),
+            lore = "Born under a watching rune wheel, this cosmic feline vanishes between heartbeats.",
+            isHatchOnly = true,
+        ),
+        PetDef(
+            id = "pet_fae_bloom",
+            name = "Gossamer Dryad",
+            typeLabel = "Mystical Hybrid",
+            school = School.CHRONOMANCY,
+            rarity = "Mystical",
+            pricePetShards = 0,
+            portraitRes = R.drawable.img_pet_winged_doll,
+            animatedGifAsset = "sprites/anim_pet_winged_doll.gif",
+            magicStats = PetMagicStats(
+                power = 10,
+                guard = 14,
+                focus = 9,
+                pipSynergy = 9,
+                hpBonus = 145,
+                shieldBonus = 10,
+                accuracyBonus = 7,
+                critBonus = 4,
+            ),
+            grantedSpellIds = listOf("pet_sylvan_bloom"),
+            activeAbility = PetAbility(
+                id = "dryad_sylvan_mending",
+                name = "Dew-Silk Blessing",
+                pipCost = 1,
+                cooldownRounds = 2,
+                effectSummary = "Uses 1 of your pip: restores 175 HP plus 40 HP/turn regen for 2 rounds.",
+                spellSchool = SpellSchool.CHRONOMANCY,
+                category = SpellCategory.HEAL_OVER_TIME,
+                power = 175,
+                dotPerTurn = 40,
+                durationTurns = 2,
+            ),
+            lore = "Woven from gossamer parchment and lantern spores, it shields allies with living magic.",
+            isHatchOnly = true,
+        ),
+        PetDef(
+            id = "pet_eclipse_oracle",
+            name = "Eclipse Oracle",
+            typeLabel = "Mystical Hybrid",
+            school = School.PYROMANCY,
+            rarity = "Mystical",
+            pricePetShards = 0,
+            portraitRes = R.drawable.img_spell_all_seeing_eye,
+            animatedGifAsset = "sprites/anim_spell_all_seeing_eye.gif",
+            magicStats = PetMagicStats(
+                power = 17,
+                guard = 7,
+                focus = 10,
+                pipSynergy = 10,
+                hpBonus = 90,
+                shieldBonus = 5,
+                accuracyBonus = 8,
+                critBonus = 11,
+            ),
+            grantedSpellIds = listOf("pet_umbral_corona"),
+            activeAbility = PetAbility(
+                id = "eclipse_corona_gaze",
+                name = "Umbral Corona",
+                pipCost = 2,
+                cooldownRounds = 3,
+                effectSummary = "Uses 2 of your pips: 220 Fire drain restoring 50% damage as HP.",
+                spellSchool = SpellSchool.PYROMANCY,
+                category = SpellCategory.DRAIN,
+                power = 220,
+            ),
+            lore = "A shadowed solar eye hatched where phoenix fire crosses the grin of midnight.",
+            isHatchOnly = true,
+        ),
+        PetDef(
+            id = "pet_cryo_octo",
+            name = "Glacier Kraken",
+            typeLabel = "Mystical Hybrid",
+            school = School.CRYOMANCY,
+            rarity = "Mystical",
+            pricePetShards = 0,
+            portraitRes = R.drawable.img_pet_octo,
+            animatedGifAsset = "sprites/anim_pet_octo.gif",
+            magicStats = PetMagicStats(
+                power = 11,
+                guard = 13,
+                focus = 9,
+                pipSynergy = 10,
+                hpBonus = 130,
+                shieldBonus = 10,
+                accuracyBonus = 7,
+                critBonus = 5,
+            ),
+            grantedSpellIds = listOf("pet_glacier_ward"),
+            activeAbility = PetAbility(
+                id = "glacier_kraken_tide",
+                name = "Rime Tide Shield",
+                pipCost = 2,
+                cooldownRounds = 2,
+                effectSummary = "Uses 2 of your pips: 190 Cryomancy AOE + 45 HP soothing frost ward.",
+                spellSchool = SpellSchool.CRYOMANCY,
+                category = SpellCategory.ATTACK,
+                power = 190,
+                bonusHeal = 45,
+                targetAllEnemies = true,
+            ),
+            lore = "Chilled brass goggles frost over as this deep-sea mystic summons ancient glacial currents.",
+            isHatchOnly = true,
+        ),
+        PetDef(
+            id = "pet_celestial_seraph",
+            name = "Celestial Archon",
+            typeLabel = "Celestial Mystical",
+            school = School.ARCANE,
+            rarity = "Celestial",
+            pricePetShards = 0,
+            portraitRes = R.drawable.img_spell_phoenix,
+            animatedGifAsset = "sprites/anim_spell_phoenix.gif",
+            magicStats = PetMagicStats(
+                power = 18,
+                guard = 12,
+                focus = 12,
+                pipSynergy = 14,
+                hpBonus = 140,
+                shieldBonus = 9,
+                accuracyBonus = 10,
+                critBonus = 12,
+            ),
+            grantedSpellIds = listOf("pet_starlight_ray"),
+            activeAbility = PetAbility(
+                id = "celestial_apotheosis",
+                name = "Starlight Apotheosis",
+                pipCost = 2,
+                cooldownRounds = 3,
+                effectSummary = "Uses 2 of your pips: 240 neutral AOE across all foes & heals caster +80 HP.",
+                spellSchool = SpellSchool.ARCANE,
+                category = SpellCategory.ATTACK,
+                power = 240,
+                bonusHeal = 80,
+                targetAllEnemies = true,
+            ),
+            lore = "The pinnacle of arcane hatching—a star-crowned phoenix born only from pure celestial fusion.",
+            isHatchOnly = true,
+        ),
     )
+
+    val adoptablePets: List<PetDef> get() = allPets.filter { !it.isHatchOnly }
+    val mysticalPets: List<PetDef> get() = allPets.filter { it.isHatchOnly }
 
     private val byId = allPets.associateBy { it.id }
     fun findById(id: String): PetDef? = byId[id]
+}
+
+data class BreedingRecipe(
+    val id: String,
+    val parentAId: String,
+    val parentBId: String,
+    val resultPetId: String,
+    val hintLabel: String,
+) {
+    fun matches(aId: String, bId: String): Boolean =
+        (parentAId == aId && parentBId == bId) || (parentAId == bId && parentBId == aId)
+
+    val resultPet: PetDef? get() = PetCatalog.findById(resultPetId)
+    val parentA: PetDef? get() = PetCatalog.findById(parentAId)
+    val parentB: PetDef? get() = PetCatalog.findById(parentBId)
+}
+
+data class HatchOutcome(
+    val pet: PetDef,
+    val isNewUnlock: Boolean,
+    val shardCost: Int,
+    val shardRefund: Int,
+    val isExactRecipe: Boolean,
+)
+
+object PetBreedingRules {
+    const val BREED_COST_SHARDS = 40
+    const val DUPLICATE_REFUND_SHARDS = 20
+
+    val recipes: List<BreedingRecipe> = listOf(
+        BreedingRecipe(
+            id = "rec_storm_phoenix",
+            parentAId = "pet_phoenix_chick",
+            parentBId = "pet_goggled_octo",
+            resultPetId = "pet_storm_phoenix",
+            hintLabel = "Fire + Storm",
+        ),
+        BreedingRecipe(
+            id = "rec_astral_cheshire",
+            parentAId = "pet_cheshire_cat",
+            parentBId = "pet_all_seeing_eye",
+            resultPetId = "pet_astral_cheshire",
+            hintLabel = "Death + Arcane",
+        ),
+        BreedingRecipe(
+            id = "rec_fae_bloom",
+            parentAId = "pet_sporeling_sprite",
+            parentBId = "pet_winged_doll",
+            resultPetId = "pet_fae_bloom",
+            hintLabel = "Life + Myth",
+        ),
+        BreedingRecipe(
+            id = "rec_eclipse_oracle",
+            parentAId = "pet_phoenix_chick",
+            parentBId = "pet_cheshire_cat",
+            resultPetId = "pet_eclipse_oracle",
+            hintLabel = "Fire + Death",
+        ),
+        BreedingRecipe(
+            id = "rec_cryo_octo",
+            parentAId = "pet_goggled_octo",
+            parentBId = "pet_sporeling_sprite",
+            resultPetId = "pet_cryo_octo",
+            hintLabel = "Storm + Life",
+        ),
+        BreedingRecipe(
+            id = "rec_celestial_seraph",
+            parentAId = "pet_phoenix_chick",
+            parentBId = "pet_all_seeing_eye",
+            resultPetId = "pet_celestial_seraph",
+            hintLabel = "Fire + Arcane (or 2 Mysticals)",
+        ),
+    )
+
+    fun recipeForPair(parentA: PetDef, parentB: PetDef): BreedingRecipe? {
+        recipes.firstOrNull { it.matches(parentA.id, parentB.id) }?.let { return it }
+        if (parentA.isHatchOnly && parentB.isHatchOnly && parentA.id != parentB.id) {
+            return recipes.firstOrNull { it.resultPetId == "pet_celestial_seraph" }
+        }
+        return null
+    }
+
+    /**
+     * Resolves what hatches when breeding [parentA] and [parentB]:
+     * 1. Exact recipe match (if unowned, unlocks immediately!).
+     * 2. Discovery fusion: any unowned Mystical pet matching either parent's school.
+     * 3. Any remaining unowned Mystical or Sanctuary pet so every hatch feels exciting.
+     * 4. If all pets are already owned, grants a duplicate Celestial egg with a partial shard refund.
+     */
+    fun resolveHatchOutcome(
+        parentA: PetDef,
+        parentB: PetDef,
+        ownedPetIds: Set<String>,
+    ): HatchOutcome {
+        val exact = recipeForPair(parentA, parentB)
+        val exactPet = exact?.resultPet
+        if (exactPet != null && exactPet.id !in ownedPetIds) {
+            return HatchOutcome(
+                pet = exactPet,
+                isNewUnlock = true,
+                shardCost = BREED_COST_SHARDS,
+                shardRefund = 0,
+                isExactRecipe = true,
+            )
+        }
+
+        val unownedMystical = PetCatalog.mysticalPets.filter { it.id !in ownedPetIds }
+        val affinityMatch = unownedMystical.firstOrNull {
+            it.school == parentA.school || it.school == parentB.school
+        }
+        if (affinityMatch != null) {
+            return HatchOutcome(
+                pet = affinityMatch,
+                isNewUnlock = true,
+                shardCost = BREED_COST_SHARDS,
+                shardRefund = 0,
+                isExactRecipe = false,
+            )
+        }
+
+        val anyUnowned = unownedMystical.firstOrNull()
+            ?: PetCatalog.allPets.firstOrNull { it.id !in ownedPetIds }
+        if (anyUnowned != null) {
+            return HatchOutcome(
+                pet = anyUnowned,
+                isNewUnlock = true,
+                shardCost = BREED_COST_SHARDS,
+                shardRefund = 0,
+                isExactRecipe = false,
+            )
+        }
+
+        val fallback = exactPet ?: PetCatalog.findById("pet_celestial_seraph") ?: parentA
+        return HatchOutcome(
+            pet = fallback,
+            isNewUnlock = false,
+            shardCost = BREED_COST_SHARDS,
+            shardRefund = DUPLICATE_REFUND_SHARDS,
+            isExactRecipe = exactPet != null,
+        )
+    }
 }
 
 data class PetGuildRequirement(
@@ -424,8 +848,16 @@ object CustomArtRegistry {
             "sprites/anim_pet_winged_doll.gif" to R.drawable.img_pet_winged_doll
         "pet_cat_grin_siphon" ->
             "sprites/anim_pet_cheshire_cat.gif" to R.drawable.img_pet_cheshire_cat
-        "pet_spore_mending" ->
+        "pet_spore_mending", "pet_sylvan_bloom" ->
             "sprites/anim_enemy_spore_guardian.gif" to R.drawable.img_enemy_spore_guardian
+        "pet_tempest_ember", "pet_starlight_ray" ->
+            "sprites/anim_spell_phoenix.gif" to R.drawable.img_spell_phoenix
+        "pet_void_prophecy" ->
+            "sprites/anim_pet_cheshire_cat.gif" to R.drawable.img_pet_cheshire_cat
+        "pet_umbral_corona" ->
+            "sprites/anim_spell_all_seeing_eye.gif" to R.drawable.img_spell_all_seeing_eye
+        "pet_glacier_ward" ->
+            "sprites/anim_pet_octo.gif" to R.drawable.img_pet_octo
         else -> null
     }
 

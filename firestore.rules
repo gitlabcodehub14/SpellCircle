@@ -29,11 +29,7 @@ service cloud.firestore {
     }
 
     function isValidSchool(school) {
-      return school in [
-        'PYROMANCY', 'CRYOMANCY', 'ELECTROMANCY', 'CHRONOMANCY',
-        'MYTHOMANCY', 'NECROMANCY', 'ARCANE',
-        'FIRE', 'STORM', 'ICE', 'LIFE', 'MYTH', 'DEATH', 'BALANCE', 'UNIVERSAL'
-      ];
+      return school is string && school.matches('^(PYROMANCY|CRYOMANCY|ELECTROMANCY|CHRONOMANCY|MYTHOMANCY|NECROMANCY|ARCANE|FIRE|STORM|ICE|LIFE|MYTH|DEATH|BALANCE|UNIVERSAL)$');
     }
 
     function isValidOptionalSchool(school) {
@@ -41,40 +37,53 @@ service cloud.firestore {
     }
 
     function isValidBoundedStringList(arr, minLen, maxLen) {
-      return arr is list &&
-             arr.size() >= minLen &&
-             arr.size() <= maxLen &&
-             (arr.size() == 0 || arr[0] is string);
+      return arr is list && arr.size() >= minLen && arr.size() <= maxLen;
+    }
+
+    function isBoundedInt(v, minV, maxV) {
+      return v is int && v >= minV && v <= maxV;
+    }
+
+    function isBoundedStr(v, maxLen) {
+      return v is string && v.size() <= maxLen;
     }
 
     function isValidWizardProfile(data) {
-      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+      return isValidId(data.userId) &&
              data.wizardName is string && data.wizardName.size() >= 2 && data.wizardName.size() <= 24 &&
              isValidSchool(data.school) &&
              isValidBoundedStringList(data.deckCardIds, 8, 20) &&
-             data.wins is int && data.wins >= 0 && data.wins <= 100000 &&
-             data.losses is int && data.losses >= 0 && data.losses <= 100000 &&
-             data.soloCleared is int && data.soloCleared >= 0 && data.soloCleared <= 100000 &&
-             data.xp is int && data.xp >= 0 && data.xp <= 10000000 &&
-             (!('shards' in data) || (data.shards is int && data.shards >= 0 && data.shards <= 1000000)) &&
-             (!('cardUpgrades' in data) || isValidBoundedStringList(data.cardUpgrades, 0, 64)) &&
-             (!('dailyDate' in data) || (data.dailyDate is string && data.dailyDate.size() <= 16)) &&
-             (!('dailyCounters' in data) || isValidBoundedStringList(data.dailyCounters, 0, 32)) &&
-             (!('claimedDailyIds' in data) || isValidBoundedStringList(data.claimedDailyIds, 0, 16)) &&
-             (!('careerCounters' in data) || isValidBoundedStringList(data.careerCounters, 0, 32)) &&
-             (!('claimedAchievementIds' in data) || isValidBoundedStringList(data.claimedAchievementIds, 0, 32)) &&
-             (!('ownedGearIds' in data) || isValidBoundedStringList(data.ownedGearIds, 0, 80)) &&
-             (!('equippedHatId' in data) || (data.equippedHatId is string && data.equippedHatId.size() <= 64)) &&
-             (!('equippedRobeId' in data) || (data.equippedRobeId is string && data.equippedRobeId.size() <= 64)) &&
-             (!('equippedBootsId' in data) || (data.equippedBootsId is string && data.equippedBootsId.size() <= 64)) &&
-             (!('equippedWeaponId' in data) || (data.equippedWeaponId is string && data.equippedWeaponId.size() <= 64)) &&
-             (!('equippedTomeId' in data) || (data.equippedTomeId is string && data.equippedTomeId.size() <= 64)) &&
-             (!('towerRecords' in data) || isValidBoundedStringList(data.towerRecords, 0, 16)) &&
-             (!('petGuildUnlocked' in data) || (data.petGuildUnlocked is bool)) &&
-             (!('petShards' in data) || (data.petShards is int && data.petShards >= 0 && data.petShards <= 100000)) &&
-             (!('ownedPetIds' in data) || isValidBoundedStringList(data.ownedPetIds, 0, 32)) &&
-             (!('equippedPetId' in data) || (data.equippedPetId is string && data.equippedPetId.size() <= 64)) &&
-             (!('petMinigamesWon' in data) || (data.petMinigamesWon is int && data.petMinigamesWon >= 0 && data.petMinigamesWon <= 100000)) &&
+             isBoundedInt(data.wins, 0, 100000) &&
+             isBoundedInt(data.losses, 0, 100000) &&
+             isBoundedInt(data.soloCleared, 0, 100000) &&
+             isBoundedInt(data.xp, 0, 10000000) &&
+             isBoundedInt(data.get('shards', 0), 0, 1000000) &&
+             isValidBoundedStringList(data.get('cardUpgrades', []), 0, 64) &&
+             isBoundedStr(data.get('dailyDate', ''), 16) &&
+             isValidBoundedStringList(data.get('dailyCounters', []), 0, 32) &&
+             isValidBoundedStringList(data.get('claimedDailyIds', []), 0, 16) &&
+             isValidBoundedStringList(data.get('careerCounters', []), 0, 32) &&
+             isValidBoundedStringList(data.get('claimedAchievementIds', []), 0, 32) &&
+             isValidBoundedStringList(data.get('ownedGearIds', []), 0, 80) &&
+             isBoundedStr(data.get('equippedHatId', ''), 64) &&
+             isBoundedStr(data.get('equippedRobeId', ''), 64) &&
+             isBoundedStr(data.get('equippedBootsId', ''), 64) &&
+             isBoundedStr(data.get('equippedWeaponId', ''), 64) &&
+             isBoundedStr(data.get('equippedTomeId', ''), 64) &&
+             isValidBoundedStringList(data.get('towerRecords', []), 0, 16) &&
+             data.get('petGuildUnlocked', false) is bool &&
+             isBoundedInt(data.get('petShards', 0), 0, 100000) &&
+             isValidBoundedStringList(data.get('ownedPetIds', []), 0, 32) &&
+             isBoundedStr(data.get('equippedPetId', ''), 64) &&
+             isBoundedInt(data.get('petMinigamesWon', 0), 0, 100000) &&
+             isBoundedStr(data.get('tournamentWeekId', ''), 16) &&
+             isBoundedInt(data.get('tournamentRound', 0), 0, 10) &&
+             data.get('tournamentEliminated', false) is bool &&
+             isBoundedInt(data.get('tournamentRating', 0), 0, 100000) &&
+             isBoundedInt(data.get('tournamentCrowns', 0), 0, 10000) &&
+             isValidBoundedStringList(data.get('ownedCardBackIds', []), 0, 32) &&
+             isBoundedStr(data.get('equippedCardBackId', ''), 64) &&
+             isValidBoundedStringList(data.get('tournamentClaimedRewardIds', []), 0, 16) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -109,6 +118,17 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidHubPresence(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.wizardName is string && data.wizardName.size() >= 2 && data.wizardName.size() <= 24 &&
+             isValidSchool(data.school) &&
+             data.x is number && data.x >= 0 && data.x <= 1600 &&
+             data.y is number && data.y >= 0 && data.y <= 1200 &&
+             data.facingX is number && data.facingX >= -1.5 && data.facingX <= 1.5 &&
+             data.facingY is number && data.facingY >= -1.5 && data.facingY <= 1.5 &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     // Owner-isolated Wizard Profiles
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
@@ -130,6 +150,9 @@ service cloud.firestore {
                          'ownedGearIds', 'equippedHatId', 'equippedRobeId', 'equippedBootsId',
                          'equippedWeaponId', 'equippedTomeId', 'towerRecords',
                          'petGuildUnlocked', 'petShards', 'ownedPetIds', 'equippedPetId', 'petMinigamesWon',
+                         'tournamentWeekId', 'tournamentRound', 'tournamentEliminated',
+                         'tournamentRating', 'tournamentCrowns', 'ownedCardBackIds',
+                         'equippedCardBackId', 'tournamentClaimedRewardIds',
                          'createdAt', 'updatedAt'
                        ]) &&
                        isValidWizardProfile(incoming());
@@ -148,6 +171,9 @@ service cloud.firestore {
                          'ownedGearIds', 'equippedHatId', 'equippedRobeId', 'equippedBootsId',
                          'equippedWeaponId', 'equippedTomeId', 'towerRecords',
                          'petGuildUnlocked', 'petShards', 'ownedPetIds', 'equippedPetId', 'petMinigamesWon',
+                         'tournamentWeekId', 'tournamentRound', 'tournamentEliminated',
+                         'tournamentRating', 'tournamentCrowns', 'ownedCardBackIds',
+                         'equippedCardBackId', 'tournamentClaimedRewardIds',
                          'updatedAt'
                        ]);
 
@@ -258,6 +284,35 @@ service cloud.firestore {
                        isValidRoomCode(roomId) &&
                        existing().hostUid == request.auth.uid &&
                        existing().status == 'waiting';
+    }
+
+    // Real-time Exploration Hub presence (world coordinates & school badge)
+    match /hub_presence/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn();
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'wizardName', 'school', 'x', 'y', 'facingX', 'facingY', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'wizardName', 'school', 'x', 'y', 'facingX', 'facingY', 'updatedAt'
+                       ]) &&
+                       isValidHubPresence(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == existing().userId &&
+                       incoming().keys().hasOnly([
+                         'userId', 'wizardName', 'school', 'x', 'y', 'facingX', 'facingY', 'updatedAt'
+                       ]) &&
+                       isValidHubPresence(incoming());
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
     }
   }
 }

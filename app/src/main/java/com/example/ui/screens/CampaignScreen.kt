@@ -76,8 +76,9 @@ fun CampaignScreen(
     onStartStage: (String) -> Unit,
     onStartTowerFloor: (String, Int) -> Unit,
     modifier: Modifier = Modifier,
+    initialShowTowers: Boolean = false,
 ) {
-    var showTowers by rememberSaveable { mutableStateOf(false) }
+    var showTowers by rememberSaveable(initialShowTowers) { mutableStateOf(initialShowTowers) }
     val stages = CampaignCatalog.stages
     val clearedCount = profile.soloCleared.toInt().coerceIn(0, stages.size)
     val nextStageNumber = (clearedCount + 1).coerceAtMost(stages.size)

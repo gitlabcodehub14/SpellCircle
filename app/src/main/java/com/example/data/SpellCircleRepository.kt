@@ -14,11 +14,18 @@ import com.example.game.DungeonTowerCatalog
 import com.example.game.GearItem
 import com.example.game.GearSlot
 import com.example.game.HangingEffect
+import com.example.game.HatchOutcome
+import com.example.game.HubPlayerPresence
+import com.example.game.PetBreedingRules
 import com.example.game.PetDef
 import com.example.game.PetGuildRules
 import com.example.game.School
 import com.example.game.SpellCatalog
+import com.example.game.CardBackCatalog
+import com.example.game.TournamentCatalog
+import com.example.game.TournamentRewardDef
 import com.example.game.TowerRunDef
+import com.example.game.WeeklyTournamentDef
 import com.example.game.WizardProfile
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -117,6 +124,14 @@ class SpellCircleRepository(
                     "ownedPetIds" to emptyList<String>(),
                     "equippedPetId" to "",
                     "petMinigamesWon" to 0L,
+                    "tournamentWeekId" to TournamentCatalog.currentWeekId(),
+                    "tournamentRound" to 0L,
+                    "tournamentEliminated" to false,
+                    "tournamentRating" to 100L,
+                    "tournamentCrowns" to 0L,
+                    "ownedCardBackIds" to listOf(CardBackCatalog.DEFAULT_ID),
+                    "equippedCardBackId" to CardBackCatalog.DEFAULT_ID,
+                    "tournamentClaimedRewardIds" to emptyList<String>(),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
@@ -577,6 +592,53 @@ class SpellCircleRepository(
         }
     }
 
+    suspend fun hatchBredPet(
+        userId: String,
+        profile: WizardProfile,
+        parentA: PetDef,
+        parentB: PetDef,
+    ): Result<HatchOutcome> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user changed." }
+            if (!profile.petGuildUnlocked) {
+                return Result.failure(IllegalStateException("Unlock the Pet Guild first."))
+            }
+            val owned = profile.ownedPetIds.toSet()
+            if (parentA.id == parentB.id) {
+                return Result.failure(IllegalStateException("Select 2 different pets to breed."))
+            }
+            if (parentA.id !in owned || parentB.id !in owned) {
+                return Result.failure(IllegalStateException("You must own both parent pets."))
+            }
+            if (profile.petShards < PetBreedingRules.BREED_COST_SHARDS) {
+                return Result.failure(
+                    IllegalStateException("Need ${PetBreedingRules.BREED_COST_SHARDS} Pet Shards to hatch an egg.")
+                )
+            }
+            val outcome = PetBreedingRules.resolveHatchOutcome(parentA, parentB, owned)
+            if (outcome.isNewUnlock && owned.size >= 32) {
+                return Result.failure(IllegalStateException("Your Pet Sanctuary is full."))
+            }
+            val netCost = (outcome.shardCost - outcome.shardRefund).coerceAtLeast(0)
+            val updates = mutableMapOf<String, Any>(
+                "petShards" to (profile.petShards - netCost).coerceAtLeast(0L),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            if (outcome.isNewUnlock) {
+                updates["ownedPetIds"] = (owned + outcome.pet.id).toList()
+            }
+            db.collection("users").document(userId).update(updates).await()
+            Result.success(outcome)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun equipPet(
         userId: String,
         profile: WizardProfile,
@@ -614,6 +676,194 @@ class SpellCircleRepository(
             db.collection("users").document(userId).update(
                 mapOf(
                     "equippedPetId" to "",
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun applyDevProfilePatch(
+        userId: String,
+        fields: Map<String, Any>,
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user changed." }
+            val payload = fields.toMutableMap()
+            payload["updatedAt"] = FieldValue.serverTimestamp()
+            db.collection("users").document(userId).update(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // ---- WEEKLY RANKED TOURNAMENT ----
+
+    suspend fun recordTournamentMatchOutcome(
+        userId: String,
+        profile: WizardProfile,
+        cup: WeeklyTournamentDef,
+        roundIndex: Int,
+        won: Boolean,
+        xpEarned: Long,
+        shardsEarned: Long,
+        ratingDelta: Long,
+        comboDelta: DuelStatsDelta,
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user changed." }
+            val today = CounterKeys.todayUtc()
+            val deltaMap = comboDelta.toMap()
+            val nextDailyMap = CounterKeys.mergeAdd(profile.parsedDailyCounters(today), deltaMap)
+            val nextClaimedDaily = profile.parsedClaimedDailyIds(today).toList()
+            val nextCareerMap = CounterKeys.mergeAdd(profile.parsedCareerCounters, deltaMap)
+            val currentRound = TournamentCatalog.effectiveRound(profile, cup.weekId)
+            val sameWeek = profile.tournamentWeekId == cup.weekId
+            val claimedForWeek = if (sameWeek) profile.tournamentClaimedRewardIds else emptyList()
+            val nextRating = (profile.tournamentRating + ratingDelta).coerceIn(0L, 100_000L)
+
+            val updates = mutableMapOf<String, Any>(
+                "xp" to FieldValue.increment(xpEarned.coerceAtLeast(0L)),
+                "shards" to (profile.shards + shardsEarned.coerceAtLeast(0L)).coerceAtMost(1_000_000L),
+                "dailyDate" to today,
+                "dailyCounters" to CounterKeys.encode(nextDailyMap),
+                "claimedDailyIds" to nextClaimedDaily,
+                "careerCounters" to CounterKeys.encode(nextCareerMap),
+                "tournamentWeekId" to cup.weekId,
+                "tournamentClaimedRewardIds" to claimedForWeek,
+                "tournamentRating" to nextRating,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            if (won) {
+                updates["wins"] = FieldValue.increment(1L)
+                val advanced = maxOf(currentRound, (roundIndex + 1).coerceAtMost(3))
+                updates["tournamentRound"] = advanced.toLong()
+                updates["tournamentEliminated"] = false
+                if (roundIndex >= 2) {
+                    updates["tournamentCrowns"] = (profile.tournamentCrowns + 1L).coerceAtMost(10_000L)
+                    // Auto-unlock champion card back as well
+                    val ownedBacks = (profile.ownedCardBackIds + CardBackCatalog.DEFAULT_ID + cup.championCardBackId)
+                        .distinct()
+                        .take(32)
+                    updates["ownedCardBackIds"] = ownedBacks
+                }
+            } else {
+                updates["losses"] = FieldValue.increment(1L)
+                updates["tournamentRound"] = currentRound.toLong()
+                updates["tournamentEliminated"] = true
+            }
+            db.collection("users").document(userId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun claimTournamentReward(
+        userId: String,
+        profile: WizardProfile,
+        cup: WeeklyTournamentDef,
+        reward: TournamentRewardDef,
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user changed." }
+            val currentRound = TournamentCatalog.effectiveRound(profile, cup.weekId)
+            val claimed = TournamentCatalog.claimedRewardsForWeek(profile, cup.weekId)
+            if (currentRound < reward.requiredWins) {
+                return Result.failure(IllegalStateException("Clear ${cup.roundLabel(reward.requiredWins - 1)} first."))
+            }
+            if (reward.id in claimed) {
+                return Result.failure(IllegalStateException("Reward already claimed this week."))
+            }
+            val ownedBacks = (profile.ownedCardBackIds + CardBackCatalog.DEFAULT_ID + reward.cardBackId)
+                .distinct()
+                .take(32)
+            db.collection("users").document(userId).update(
+                mapOf(
+                    "tournamentWeekId" to cup.weekId,
+                    "tournamentClaimedRewardIds" to (claimed + reward.id).toList().take(16),
+                    "shards" to (profile.shards + reward.astralShards.toLong()).coerceAtMost(1_000_000L),
+                    "petShards" to (profile.petShards + reward.petShards.toLong()).coerceAtMost(100_000L),
+                    "xp" to FieldValue.increment(reward.xpReward.toLong()),
+                    "tournamentRating" to (profile.tournamentRating + reward.ratingBonus.toLong()).coerceAtMost(100_000L),
+                    "ownedCardBackIds" to ownedBacks,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun resetTournamentBracket(
+        userId: String,
+        profile: WizardProfile,
+        cup: WeeklyTournamentDef,
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user changed." }
+            val claimed = TournamentCatalog.claimedRewardsForWeek(profile, cup.weekId).toList()
+            db.collection("users").document(userId).update(
+                mapOf(
+                    "tournamentWeekId" to cup.weekId,
+                    "tournamentRound" to 0L,
+                    "tournamentEliminated" to false,
+                    "tournamentClaimedRewardIds" to claimed,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun equipCardBack(
+        userId: String,
+        profile: WizardProfile,
+        cardBackId: String,
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user changed." }
+            if (!CardBackCatalog.isOwned(profile, cardBackId)) {
+                return Result.failure(IllegalStateException("Unlock this card back in Weekly Tournaments first."))
+            }
+            val ownedBacks = (profile.ownedCardBackIds + CardBackCatalog.DEFAULT_ID + cardBackId)
+                .distinct()
+                .take(32)
+            db.collection("users").document(userId).update(
+                mapOf(
+                    "ownedCardBackIds" to ownedBacks,
+                    "equippedCardBackId" to cardBackId,
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
             ).await()
@@ -912,6 +1162,78 @@ class SpellCircleRepository(
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
+        }
+    }
+
+    // ---- EXPLORATION HUB PRESENCE ----
+
+    fun observeHubPlayers(currentUserId: String): Flow<List<HubPlayerPresence>> =
+        db.collection("hub_presence")
+            .snapshots()
+            .map { snapshot ->
+                val now = System.currentTimeMillis()
+                snapshot.documents.mapNotNull { doc ->
+                    val uid = doc.getString("userId") ?: return@mapNotNull null
+                    if (uid == currentUserId) return@mapNotNull null
+                    val updatedAt = doc.getTimestamp("updatedAt")?.toDate()?.time ?: now
+                    val presence = HubPlayerPresence(
+                        userId = uid,
+                        wizardName = doc.getString("wizardName") ?: "Wizard",
+                        school = doc.getString("school") ?: School.PYROMANCY.name,
+                        x = (doc.getDouble("x") ?: 800.0).toFloat(),
+                        y = (doc.getDouble("y") ?: 620.0).toFloat(),
+                        facingX = (doc.getDouble("facingX") ?: 0.0).toFloat(),
+                        facingY = (doc.getDouble("facingY") ?: 1.0).toFloat(),
+                        updatedAtMillis = updatedAt,
+                    )
+                    if (presence.isFresh(now)) presence else null
+                }
+            }
+
+    suspend fun updateHubPresence(
+        profile: WizardProfile,
+        x: Float,
+        y: Float,
+        facingX: Float,
+        facingY: Float,
+    ): Result<Unit> {
+        val uid = profile.userId.ifBlank { return Result.success(Unit) }
+        val path = "hub_presence/$uid"
+        return try {
+            val authUid = requireUserId()
+            if (authUid != uid) return Result.success(Unit)
+            val safeName = profile.wizardName.trim().ifBlank { "Wizard" }.take(24)
+            db.collection("hub_presence").document(uid).set(
+                mapOf(
+                    "userId" to uid,
+                    "wizardName" to if (safeName.length < 2) "Wizard" else safeName,
+                    "school" to profile.parsedSchool.name,
+                    "x" to x.coerceIn(0f, 1600f).toDouble(),
+                    "y" to y.coerceIn(0f, 1200f).toDouble(),
+                    "facingX" to facingX.coerceIn(-1.5f, 1.5f).toDouble(),
+                    "facingY" to facingY.coerceIn(-1.5f, 1.5f).toDouble(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun clearHubPresence(userId: String) {
+        if (userId.isBlank()) return
+        try {
+            val authUid = Firebase.auth.currentUser?.uid ?: return
+            if (authUid != userId) return
+            db.collection("hub_presence").document(userId).delete().await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Best-effort presence cleanup
         }
     }
 

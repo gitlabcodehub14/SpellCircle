@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
@@ -37,6 +38,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -60,17 +62,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.Pets
 import com.example.game.CampaignCatalog
 import com.example.game.CampaignStage
 import com.example.game.CustomArtRegistry
 import com.example.game.School
 import com.example.game.SchoolMasteryCatalog
+import com.example.game.TournamentCatalog
 import com.example.game.WizardProfile
 import com.example.ui.components.AnimatedSpriteView
 import com.example.ui.components.AsyncDrawableImage
-import com.example.ui.components.CustomAssetsShowcaseDialog
 import com.example.ui.components.SchoolBadge
 import com.example.ui.components.SchoolEmblemCircle
 import com.example.ui.components.ShardBalancePill
@@ -95,13 +96,17 @@ fun CitadelHomeScreen(
     onGoToDeck: () -> Unit,
     onGoToArmory: () -> Unit,
     onGoToPetGuild: () -> Unit = {},
+    onGoToTournament: () -> Unit = {},
+    onExploreHub: () -> Unit = {},
     onUpdateIdentity: (String, School) -> Unit,
     onSignOut: () -> Unit,
+    onSecretDevTrigger: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showEditDialog by remember { mutableStateOf(false) }
     var showMasteryDialog by remember { mutableStateOf(false) }
-    var showModelsDialog by remember { mutableStateOf(false) }
+    var secretTapCount by remember { mutableStateOf(0) }
+    var lastSecretTapMs by remember { mutableStateOf(0L) }
     val clearedCount = profile.soloCleared.toInt().coerceIn(0, CampaignCatalog.stages.size)
     val nextStage = CampaignCatalog.stages.firstOrNull { it.stageNumber > clearedCount }
         ?: CampaignCatalog.stages.first()
@@ -138,7 +143,24 @@ fun CitadelHomeScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            SchoolEmblemCircle(school = profile.parsedSchool, size = 50.dp)
+                            Box(
+                                modifier = Modifier.clickable(
+                                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                    indication = null,
+                                ) {
+                                    val now = System.currentTimeMillis()
+                                    val next = if (now - lastSecretTapMs <= 2200L) secretTapCount + 1 else 1
+                                    lastSecretTapMs = now
+                                    if (next >= 7) {
+                                        secretTapCount = 0
+                                        onSecretDevTrigger()
+                                    } else {
+                                        secretTapCount = next
+                                    }
+                                },
+                            ) {
+                                SchoolEmblemCircle(school = profile.parsedSchool, size = 50.dp)
+                            }
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -242,24 +264,46 @@ fun CitadelHomeScreen(
                                 color = StarlightWhite,
                             )
                             Spacer(Modifier.height(10.dp))
-                            Button(
-                                onClick = { onStartCampaignStage(nextStage.id) },
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = BurnishedGold,
-                                    contentColor = ObsidianNight,
-                                ),
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("quick_solo_button"),
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.PlayArrow,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text("Play Stage ${nextStage.romanNumeral} (+${nextStage.shardReward} Shards)")
+                                Button(
+                                    onClick = { onStartCampaignStage(nextStage.id) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = BurnishedGold,
+                                        contentColor = ObsidianNight,
+                                    ),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("quick_solo_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.PlayArrow,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Play ${nextStage.romanNumeral}", maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = onExploreHub,
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.5.dp, AstralCyan),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("explore_hub_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Explore,
+                                        contentDescription = null,
+                                        tint = AstralCyan,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("Explore Hub", color = AstralCyan, maxLines = 1)
+                                }
                             }
                         }
                     }
@@ -459,79 +503,114 @@ fun CitadelHomeScreen(
                 }
             }
 
-            // Pet Guild & Custom Animated Models Row
+            // Weekly Ranked Tournament Banner Card
             item {
-                val equippedPet = profile.equippedPet()
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                val weeklyCup = remember { TournamentCatalog.currentWeeklyTournament() }
+                val tourneyUnclaimed = remember(profile, weeklyCup) {
+                    TournamentCatalog.unclaimedRewardCount(profile, weeklyCup)
+                }
+                val tier = profile.tournamentTier
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = if (tourneyUnclaimed > 0) BurnishedGold.copy(alpha = 0.16f) else VelvetSurfaceVariant,
+                    border = BorderStroke(
+                        1.2.dp,
+                        if (tourneyUnclaimed > 0) BurnishedGold else tier.badgeColor.copy(alpha = 0.65f),
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onGoToTournament)
+                        .testTag("card_weekly_tournament"),
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = VelvetSurfaceVariant,
-                        border = BorderStroke(1.dp, AstralCyan.copy(alpha = 0.6f)),
-                        modifier = Modifier
-                            .weight(1.4f)
-                            .clickable(onClick = onGoToPetGuild)
-                            .testTag("card_pet_guild"),
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Pets,
-                                contentDescription = "Pet Guild",
-                                tint = AstralCyan,
-                                modifier = Modifier.size(26.dp),
+                        Icon(
+                            imageVector = Icons.Filled.EmojiEvents,
+                            contentDescription = "Weekly Ranked Tournament",
+                            tint = BurnishedGold,
+                            modifier = Modifier.size(30.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = weeklyCup.cupName,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = StarlightWhite,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${tier.displayName} • ${profile.tournamentRating} Rtg • ${weeklyCup.daysLeft}d ${weeklyCup.hoursLeft}h left",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (tourneyUnclaimed > 0) BurnishedGold else tier.badgeColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (tourneyUnclaimed > 0) {
+                            Surface(
+                                shape = CircleShape,
+                                color = BurnishedGold,
+                            ) {
                                 Text(
-                                    text = "Pet Guild",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = StarlightWhite,
-                                )
-                                Text(
-                                    text = when {
-                                        !profile.petGuildUnlocked -> "Complete 3 trials to unlock"
-                                        equippedPet != null -> "${equippedPet.name} • ${profile.petShards} Shards"
-                                        else -> "Minigames & Pets • ${profile.petShards} Shards"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = AstralCyan,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    text = tourneyUnclaimed.toString(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = ObsidianNight,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                                 )
                             }
+                        } else {
+                            Text(
+                                text = "Compete",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = BurnishedGold,
+                            )
                         }
                     }
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = VelvetSurfaceVariant,
-                        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.45f)),
-                        modifier = Modifier
-                            .weight(0.7f)
-                            .clickable { showModelsDialog = true }
-                            .testTag("card_custom_models"),
+                }
+            }
+
+            // Pet Guild Sanctuary Card
+            item {
+                val equippedPet = profile.equippedPet()
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = VelvetSurfaceVariant,
+                    border = BorderStroke(1.dp, AstralCyan.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onGoToPetGuild)
+                        .testTag("card_pet_guild"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Collections,
-                                contentDescription = "Custom Models Gallery",
-                                tint = BurnishedGold,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Spacer(Modifier.height(4.dp))
+                        Icon(
+                            imageVector = Icons.Filled.Pets,
+                            contentDescription = "Pet Guild",
+                            tint = AstralCyan,
+                            modifier = Modifier.size(28.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Sprites",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = BurnishedGold,
+                                text = "Pet Guild & Hatchery",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = StarlightWhite,
+                            )
+                            Text(
+                                text = when {
+                                    !profile.petGuildUnlocked -> "Complete 3 trials to unlock"
+                                    equippedPet != null -> "${equippedPet.name} • ${profile.petShards} Pet Shards"
+                                    else -> "Adopt, hatch mystical pets & earn Pet Shards"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AstralCyan,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -591,10 +670,6 @@ fun CitadelHomeScreen(
             profile = profile,
             onDismiss = { showMasteryDialog = false },
         )
-    }
-
-    if (showModelsDialog) {
-        CustomAssetsShowcaseDialog(onDismiss = { showModelsDialog = false })
     }
 }
 

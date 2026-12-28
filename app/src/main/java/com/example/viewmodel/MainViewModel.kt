@@ -17,6 +17,9 @@ import com.example.game.GearCatalog
 import com.example.game.GearItem
 import com.example.game.GearSlot
 import com.example.game.HangingEffect
+import com.example.game.HatchOutcome
+import com.example.game.HubPlayerPresence
+import com.example.game.PetCatalog
 import com.example.game.PetDef
 import com.example.game.School
 import com.example.game.SchoolMasteryCatalog
@@ -24,9 +27,15 @@ import com.example.game.SpellCard
 import com.example.game.SpellCatalog
 import com.example.game.SpellEngine
 import com.example.game.SpellSchool
+import com.example.game.CardBackCatalog
+import com.example.game.TournamentCatalog
+import com.example.game.TournamentContestant
+import com.example.game.TournamentRewardDef
 import com.example.game.TowerRunDef
 import com.example.game.TurnLogEntry
+import com.example.game.WeeklyTournamentDef
 import com.example.game.WizardProfile
+import com.example.ui.components.DevHubConfig
 import com.example.ui.components.SpellCastBurst
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -52,6 +61,11 @@ sealed interface ActiveDuelMode {
     data object None : ActiveDuelMode
     data class Campaign(val stage: CampaignStage) : ActiveDuelMode
     data class Tower(val run: TowerRunDef, val floor: Int) : ActiveDuelMode
+    data class Tournament(
+        val cup: WeeklyTournamentDef,
+        val roundIndex: Int,
+        val opponent: TournamentContestant,
+    ) : ActiveDuelMode
     data class Online(val roomCode: String) : ActiveDuelMode
 }
 
@@ -100,7 +114,11 @@ data class DuelUiState(
     val activeBurst: SpellCastBurst? = null,
     val activePet: PetDef? = null,
     val petCooldown: Int = 0,
+    val petUsedThisTurn: Boolean = false,
     val lastSummonSpriteAsset: String? = null,
+    val equippedCardBackId: String = CardBackCatalog.DEFAULT_ID,
+    val tournamentRatingDelta: Int? = null,
+    val nextTournamentRound: Int? = null,
 ) {
     val opponent: CombatantState
         get() = enemies.getOrNull(selectedTargetIndex)?.takeIf { it.isAlive }
@@ -164,12 +182,61 @@ class MainViewModel(
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
+    private val _hubPosition = MutableStateFlow(800f to 620f)
+    val hubPosition: StateFlow<Pair<Float, Float>> = _hubPosition.asStateFlow()
+
+    private val _hubPlayers = MutableStateFlow<List<HubPlayerPresence>>(emptyList())
+    val hubPlayers: StateFlow<List<HubPlayerPresence>> = _hubPlayers.asStateFlow()
+
+    private var hubPresenceJob: Job? = null
+
+    fun updateHubPosition(x: Float, y: Float) {
+        _hubPosition.value = x to y
+    }
+
+    fun startHubPresence() {
+        if (hubPresenceJob != null) return
+        hubPresenceJob = viewModelScope.launch {
+            repository.observeHubPlayers(currentUserId)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    Log.w(TAG, "Hub presence error", error)
+                }
+                .collect { players ->
+                    _hubPlayers.value = players
+                }
+        }
+        val (hx, hy) = _hubPosition.value
+        syncHubPresence(hx, hy, 0f, 1f)
+    }
+
+    fun syncHubPresence(x: Float, y: Float, facingX: Float, facingY: Float) {
+        _hubPosition.value = x to y
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        viewModelScope.launch {
+            repository.updateHubPresence(profile, x, y, facingX, facingY)
+        }
+    }
+
+    fun stopHubPresence() {
+        hubPresenceJob?.cancel()
+        hubPresenceJob = null
+        _hubPlayers.value = emptyList()
+        viewModelScope.launch {
+            repository.clearHubPresence(currentUserId)
+        }
+    }
+
     private var playerDeck: List<SpellCard> = emptyList()
     private val playerDrawPile: MutableList<SpellCard> = mutableListOf()
     private var activeDuelCombo = DuelStatsDelta()
     private var onlineRoomJob: Job? = null
     private var lastObservedRound: Int = 0
     private var burstSeq: Long = 1L
+    private var skipNextOnlineCooldownTick: Boolean = false
 
     init {
         viewModelScope.launch {
@@ -184,7 +251,11 @@ class MainViewModel(
 
     fun clearActiveBurst(burstId: Long) {
         _duelState.update { state ->
-            if (state.activeBurst?.id == burstId) state.copy(activeBurst = null) else state
+            if (state.activeBurst?.id == burstId) {
+                state.copy(activeBurst = null, lastSummonSpriteAsset = null)
+            } else {
+                state
+            }
         }
     }
 
@@ -365,6 +436,31 @@ class MainViewModel(
         }
     }
 
+    fun breedAndHatchPets(
+        parentA: PetDef,
+        parentB: PetDef,
+        onResult: (Result<HatchOutcome>) -> Unit,
+    ) {
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.hatchBredPet(currentUserId, profile, parentA, parentB)
+            result
+                .onSuccess { outcome ->
+                    _feedbackMessage.value = if (outcome.isNewUnlock) {
+                        "Hatched new ${outcome.pet.rarity} companion: ${outcome.pet.name}!"
+                    } else {
+                        "All pets unlocked! Refunded +${outcome.shardRefund} Pet Shards."
+                    }
+                }
+                .onFailure {
+                    _feedbackMessage.value = it.localizedMessage ?: "Could not hatch egg."
+                }
+            _busy.value = false
+            onResult(result)
+        }
+    }
+
     fun equipPet(pet: PetDef) {
         val profile = (profileState.value as? UiState.Success)?.data ?: return
         viewModelScope.launch {
@@ -382,6 +478,92 @@ class MainViewModel(
             repository.unequipPet(currentUserId)
                 .onSuccess { _feedbackMessage.value = "Pet returned to the Sanctuary." }
                 .onFailure { _feedbackMessage.value = it.localizedMessage ?: "Could not unequip pet." }
+            _busy.value = false
+        }
+    }
+
+    private val _devHubConfig = MutableStateFlow(DevHubConfig())
+    val devHubConfig: StateFlow<DevHubConfig> = _devHubConfig.asStateFlow()
+
+    fun updateDevHubConfig(config: DevHubConfig) {
+        _devHubConfig.value = config
+    }
+
+    fun resetHubPosition() {
+        _hubPosition.value = 800f to 620f
+        _feedbackMessage.value = "Hub position reset to Citadel Plaza."
+    }
+
+    fun devGrantShards(amount: Long) {
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        runDevPatch(
+            fields = mapOf("shards" to (profile.shards + amount).coerceIn(0L, 1_000_000L)),
+            successMsg = "+$amount Astral Shards added.",
+        )
+    }
+
+    fun devGrantPetShards(amount: Long) {
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        runDevPatch(
+            fields = mapOf("petShards" to (profile.petShards + amount).coerceIn(0L, 100_000L)),
+            successMsg = "+$amount Pet Shards added.",
+        )
+    }
+
+    fun devGrantXp(amount: Long) {
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        runDevPatch(
+            fields = mapOf("xp" to (profile.xp + amount).coerceIn(0L, 10_000_000L)),
+            successMsg = "+$amount Wizard XP added.",
+        )
+    }
+
+    fun devUnlockPetGuild() {
+        runDevPatch(
+            fields = mapOf("petGuildUnlocked" to true),
+            successMsg = "Pet Guild unlocked.",
+        )
+    }
+
+    fun devUnlockAllPets() {
+        runDevPatch(
+            fields = mapOf(
+                "petGuildUnlocked" to true,
+                "ownedPetIds" to PetCatalog.allPets.map { it.id }.take(32),
+            ),
+            successMsg = "All ${PetCatalog.allPets.size} pets unlocked.",
+        )
+    }
+
+    fun devUnlockAllGear() {
+        runDevPatch(
+            fields = mapOf("ownedGearIds" to GearCatalog.allItems.map { it.id }.take(80)),
+            successMsg = "All gear unlocked.",
+        )
+    }
+
+    fun devAdvanceStage() {
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        val next = (profile.soloCleared + 1L).coerceAtMost(CampaignCatalog.stages.size.toLong())
+        runDevPatch(
+            fields = mapOf("soloCleared" to next),
+            successMsg = "Campaign cleared set to Stage $next.",
+        )
+    }
+
+    fun devUnlockAllStages() {
+        runDevPatch(
+            fields = mapOf("soloCleared" to CampaignCatalog.stages.size.toLong()),
+            successMsg = "All campaign stages unlocked.",
+        )
+    }
+
+    private fun runDevPatch(fields: Map<String, Any>, successMsg: String) {
+        viewModelScope.launch {
+            _busy.value = true
+            repository.applyDevProfilePatch(currentUserId, fields)
+                .onSuccess { _feedbackMessage.value = successMsg }
+                .onFailure { _feedbackMessage.value = it.localizedMessage ?: "Command failed." }
             _busy.value = false
         }
     }
@@ -518,6 +700,7 @@ class MainViewModel(
             nextStageId = CampaignCatalog.nextStageAfter(stage.id)?.id,
             activePet = profile.equippedPet(),
             petCooldown = 0,
+            equippedCardBackId = profile.equippedCardBack().id,
         )
     }
 
@@ -576,7 +759,109 @@ class MainViewModel(
             nextTowerFloor = if (clampedFloor < run.maxFloors) clampedFloor + 1 else null,
             activePet = profile.equippedPet(),
             petCooldown = 0,
+            equippedCardBackId = profile.equippedCardBack().id,
         )
+    }
+
+    // ---- WEEKLY RANKED TOURNAMENT ----
+
+    fun startTournamentMatch(cup: WeeklyTournamentDef, roundIndex: Int) {
+        stopOnlineRoomObserver()
+        val clampedRound = roundIndex.coerceIn(0, 2)
+        val opponent = cup.opponentForRound(clampedRound)
+        val profile = currentProfileOrDefault()
+        val tier = profile.tournamentTier
+
+        activeDuelCombo = DuelStatsDelta()
+        playerDeck = buildEnhancedDeck(profile)
+        playerDrawPile.clear()
+        playerDrawPile.addAll(playerDeck.shuffled())
+
+        val initialHand = SpellEngine.refillHand(emptyList(), playerDrawPile, playerDeck)
+        val player = buildPlayerCombatant(profile)
+        val enemy = CombatantState(
+            id = "tourney_${cup.weekId}_${clampedRound}_${opponent.id}",
+            name = opponent.name,
+            title = "${opponent.title} (#${opponent.seed})",
+            school = opponent.school,
+            hp = opponent.maxHp,
+            maxHp = opponent.maxHp,
+            regularPips = 1,
+            powerPips = if (clampedRound >= 1) 1 else 0,
+            damageScale = opponent.damageScale,
+            portraitRes = opponent.portraitRes,
+            deckIds = opponent.deckIds,
+        )
+        val roundLabel = cup.roundLabel(clampedRound)
+        _duelState.value = DuelUiState(
+            mode = ActiveDuelMode.Tournament(cup, clampedRound, opponent),
+            player = player,
+            enemies = listOf(enemy),
+            selectedTargetIndex = 0,
+            hand = initialHand,
+            drawPileCount = playerDrawPile.size,
+            selectedCardIndex = null,
+            round = 1,
+            isPlayerTurn = true,
+            isResolving = false,
+            status = "active",
+            lastBannerText = "${cup.cupName} • $roundLabel vs ${opponent.name}!",
+            lastBannerSchool = opponent.school.toSpellSchool(),
+            lastBannerType = "SYSTEM",
+            turnLog = listOf(
+                TurnLogEntry(
+                    round = 1,
+                    text = "$roundLabel (${cup.weekId}) • ${opponent.name} (${opponent.rating} Rating) enters the circle!",
+                    school = opponent.school.toSpellSchool(),
+                    actionType = "SYSTEM",
+                )
+            ),
+            outcomeRecorded = false,
+            xpReward = cup.matchXpReward(clampedRound),
+            shardReward = cup.matchShardReward(clampedRound, tier),
+            activePet = profile.equippedPet(),
+            petCooldown = 0,
+            equippedCardBackId = profile.equippedCardBack().id,
+        )
+    }
+
+    fun claimTournamentReward(cup: WeeklyTournamentDef, reward: TournamentRewardDef) {
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        viewModelScope.launch {
+            _busy.value = true
+            repository.claimTournamentReward(currentUserId, profile, cup, reward)
+                .onSuccess {
+                    val backName = CardBackCatalog.findById(reward.cardBackId).name
+                    _feedbackMessage.value = "Claimed ${reward.title}! Unlocked $backName card back."
+                }
+                .onFailure { _feedbackMessage.value = it.localizedMessage ?: "Could not claim reward." }
+            _busy.value = false
+        }
+    }
+
+    fun resetTournamentBracket(cup: WeeklyTournamentDef) {
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        viewModelScope.launch {
+            _busy.value = true
+            repository.resetTournamentBracket(currentUserId, profile, cup)
+                .onSuccess { _feedbackMessage.value = "Fresh bracket ready for ${cup.cupName}!" }
+                .onFailure { _feedbackMessage.value = it.localizedMessage ?: "Could not reset bracket." }
+            _busy.value = false
+        }
+    }
+
+    fun equipCardBack(cardBackId: String) {
+        val profile = (profileState.value as? UiState.Success)?.data ?: return
+        viewModelScope.launch {
+            _busy.value = true
+            repository.equipCardBack(currentUserId, profile, cardBackId)
+                .onSuccess {
+                    val name = CardBackCatalog.findById(cardBackId).name
+                    _feedbackMessage.value = "Equipped $name card back!"
+                }
+                .onFailure { _feedbackMessage.value = it.localizedMessage ?: "Could not equip card back." }
+            _busy.value = false
+        }
     }
 
     fun selectCard(index: Int) {
@@ -629,6 +914,7 @@ class MainViewModel(
         when (val mode = state.mode) {
             is ActiveDuelMode.Campaign -> executePvETurn(mode, mode.stage.archetype, card, idx)
             is ActiveDuelMode.Tower -> executePvETurn(mode, mode.run.archetype, card, idx)
+            is ActiveDuelMode.Tournament -> executePvETurn(mode, com.example.game.BossArchetype.BALANCE_TACTICIAN, card, idx)
             is ActiveDuelMode.Online -> executeOnlineTurn(card, idx, passOnly = false)
             ActiveDuelMode.None -> Unit
         }
@@ -640,6 +926,7 @@ class MainViewModel(
         when (val mode = state.mode) {
             is ActiveDuelMode.Campaign -> executePvETurn(mode, mode.stage.archetype, null, null)
             is ActiveDuelMode.Tower -> executePvETurn(mode, mode.run.archetype, null, null)
+            is ActiveDuelMode.Tournament -> executePvETurn(mode, com.example.game.BossArchetype.BALANCE_TACTICIAN, null, null)
             is ActiveDuelMode.Online -> executeOnlineTurn(null, null, passOnly = true)
             ActiveDuelMode.None -> Unit
         }
@@ -649,6 +936,10 @@ class MainViewModel(
         val state = _duelState.value
         val pet = state.activePet ?: return
         if (!state.isPlayerTurn || state.isResolving || state.status != "active") return
+        if (state.petUsedThisTurn) {
+            _feedbackMessage.value = "${pet.name} already acted this turn! Cast a deck spell or +1 Pip."
+            return
+        }
         if (state.petCooldown > 0) {
             _feedbackMessage.value = "${pet.name} is recharging (${state.petCooldown} rd)."
             return
@@ -659,33 +950,141 @@ class MainViewModel(
         }
         val petSpell = pet.activeAbility.toBattleSpell()
         when (val mode = state.mode) {
-            is ActiveDuelMode.Campaign -> executePvETurn(
-                mode = mode,
-                archetype = mode.stage.archetype,
-                card = petSpell,
-                cardIndex = null,
-                isPetAssist = true,
-                petSpriteAsset = pet.animatedGifAsset,
-                petCooldownAfter = pet.activeAbility.cooldownRounds,
-            )
-            is ActiveDuelMode.Tower -> executePvETurn(
-                mode = mode,
-                archetype = mode.run.archetype,
-                card = petSpell,
-                cardIndex = null,
-                isPetAssist = true,
-                petSpriteAsset = pet.animatedGifAsset,
-                petCooldownAfter = pet.activeAbility.cooldownRounds,
-            )
-            is ActiveDuelMode.Online -> executeOnlineTurn(
-                card = petSpell,
-                cardIndex = null,
-                passOnly = false,
-                isPetAssist = true,
-                petSpriteAsset = pet.animatedGifAsset,
-                petCooldownAfter = pet.activeAbility.cooldownRounds,
-            )
+            is ActiveDuelMode.Campaign -> executePvEPetBonusAction(mode, pet, petSpell)
+            is ActiveDuelMode.Tower -> executePvEPetBonusAction(mode, pet, petSpell)
+            is ActiveDuelMode.Tournament -> executePvEPetBonusAction(mode, pet, petSpell)
+            is ActiveDuelMode.Online -> executeOnlinePetBonusAction(pet, petSpell)
             ActiveDuelMode.None -> Unit
+        }
+    }
+
+    /**
+     * Resolves the equipped Pet's spell using the player's own pips as a bonus action
+     * WITHOUT ending the player's turn so they can still cast a deck spell in the same turn.
+     */
+    private fun executePvEPetBonusAction(
+        mode: ActiveDuelMode,
+        pet: PetDef,
+        petSpell: SpellCard,
+    ) {
+        val startState = _duelState.value
+        val preservedSelectedCard = startState.selectedCardIndex
+        _duelState.update { it.copy(isResolving = true) }
+
+        viewModelScope.launch {
+            var player = startState.player
+            val enemies = startState.enemies.toMutableList()
+            var targetIdx = startState.selectedTargetIndex.takeIf { enemies.getOrNull(it)?.isAlive == true }
+                ?: enemies.indexOfFirst { it.isAlive }.coerceAtLeast(0)
+            val log = startState.turnLog.toMutableList()
+
+            val bannerText: String
+            val bannerSchool: SpellSchool
+            val bannerType: String
+            val burst: SpellCastBurst?
+
+            if (petSpell.isAoe) {
+                val res = SpellEngine.resolveAoeSpell(player, enemies, petSpell)
+                player = res.caster
+                res.targets.forEachIndexed { idx, foe -> enemies[idx] = foe }
+                bannerText = res.actionText
+                bannerSchool = res.school
+                bannerType = res.actionType
+                burst = if (!res.fizzled) {
+                    val pts = SchoolMasteryCatalog.masteryPointsForCast(petSpell, res.reactionsTriggered.isNotEmpty())
+                    activeDuelCombo = activeDuelCombo
+                        .copy(
+                            aoeCasts = activeDuelCombo.aoeCasts + 1,
+                            crits = activeDuelCombo.crits + if (res.anyCrit) 1 else 0,
+                            buffedHits = activeDuelCombo.buffedHits + if (res.anyBuffedHit) 1 else 0,
+                        )
+                        .addMastery(petSpell.school, pts)
+                    recordReactionNames(res.reactionsTriggered)
+                    nextBurst(
+                        school = res.school,
+                        spellName = petSpell.name,
+                        tier = 2,
+                        reactionName = res.reactionsTriggered.firstOrNull(),
+                        isAoe = true,
+                    )
+                } else null
+            } else {
+                val target = enemies[targetIdx]
+                val res = SpellEngine.resolveSpell(player, target, petSpell)
+                player = res.caster
+                enemies[targetIdx] = res.target
+                var note = res.actionText
+                if (res.splashDamage > 0) {
+                    var splashedCount = 0
+                    for (i in enemies.indices) {
+                        if (i != targetIdx && enemies[i].isAlive) {
+                            val nextHp = (enemies[i].hp - res.splashDamage).coerceAtLeast(0)
+                            enemies[i] = enemies[i].copy(hp = nextHp)
+                            splashedCount += 1
+                        }
+                    }
+                    if (splashedCount > 0) {
+                        note += " • Splash ${res.splashDamage} DMG to $splashedCount!"
+                    }
+                }
+                burst = if (!res.fizzled) {
+                    val pts = SchoolMasteryCatalog.masteryPointsForCast(petSpell, res.reactionName != null)
+                    activeDuelCombo = activeDuelCombo
+                        .copy(
+                            crits = activeDuelCombo.crits + if (res.critical) 1 else 0,
+                            buffedHits = activeDuelCombo.buffedHits + if (res.hadBuffMultiplier) 1 else 0,
+                            heals = activeDuelCombo.heals + if (res.actionType == "HEAL") 1 else 0,
+                        )
+                        .addMastery(petSpell.school, pts)
+                    res.reactionName?.let { recordReactionNames(listOf(it)) }
+                    nextBurst(
+                        school = res.school,
+                        spellName = petSpell.name,
+                        tier = 2,
+                        reactionName = res.reactionName,
+                        isAoe = false,
+                    )
+                } else null
+                bannerText = note
+                bannerSchool = res.school
+                bannerType = res.actionType
+            }
+
+            if (enemies.getOrNull(targetIdx)?.isAlive != true) {
+                targetIdx = enemies.indexOfFirst { it.isAlive }.coerceAtLeast(0)
+            }
+
+            val allDefeated = enemies.none { it.isAlive }
+            val taggedBanner = if (allDefeated) {
+                "[PET] $bannerText"
+            } else {
+                "[PET] $bannerText • Still your turn!"
+            }
+
+            log.add(0, TurnLogEntry(startState.round, "[PET] $bannerText", bannerSchool, bannerType))
+            _duelState.update {
+                it.copy(
+                    player = player,
+                    enemies = enemies.toList(),
+                    selectedTargetIndex = targetIdx,
+                    selectedCardIndex = preservedSelectedCard?.takeIf { idx -> idx in it.hand.indices },
+                    isPlayerTurn = !allDefeated,
+                    isResolving = false,
+                    lastBannerText = taggedBanner,
+                    lastBannerSchool = bannerSchool,
+                    lastBannerType = bannerType,
+                    turnLog = log.take(24),
+                    activeBurst = burst,
+                    petCooldown = pet.activeAbility.cooldownRounds,
+                    petUsedThisTurn = true,
+                    lastSummonSpriteAsset = pet.animatedGifAsset,
+                )
+            }
+
+            if (allDefeated) {
+                delay(450L)
+                finishPvEDuel(won = true, mode = mode)
+            }
         }
     }
 
@@ -962,7 +1361,12 @@ class MainViewModel(
                     lastBannerText = roundMsg,
                     lastBannerSchool = SpellSchool.ARCANE,
                     lastBannerType = "SYSTEM",
-                    petCooldown = if (isPetAssist) nextPetCooldown else (it.petCooldown - 1).coerceAtLeast(0),
+                    petCooldown = if (isPetAssist || startState.petUsedThisTurn) {
+                        nextPetCooldown
+                    } else {
+                        (it.petCooldown - 1).coerceAtLeast(0)
+                    },
+                    petUsedThisTurn = false,
                     lastSummonSpriteAsset = null,
                 )
             }
@@ -973,7 +1377,61 @@ class MainViewModel(
         when (mode) {
             is ActiveDuelMode.Campaign -> finishCampaignDuel(won, mode.stage)
             is ActiveDuelMode.Tower -> finishTowerFloor(won, mode.run, mode.floor)
+            is ActiveDuelMode.Tournament -> finishTournamentDuel(won, mode.cup, mode.roundIndex, mode.opponent)
             else -> Unit
+        }
+    }
+
+    private fun finishTournamentDuel(
+        won: Boolean,
+        cup: WeeklyTournamentDef,
+        roundIndex: Int,
+        opponent: TournamentContestant,
+    ) {
+        val profile = currentProfileOrDefault()
+        val tier = profile.tournamentTier
+        val xp = if (won) cup.matchXpReward(roundIndex) else 25
+        val shards = if (won) cup.matchShardReward(roundIndex, tier) else 20
+        val ratingDelta = if (won) cup.ratingGainFor(roundIndex) else -cup.ratingLossFor(roundIndex)
+        val finalCombo = activeDuelCombo
+            .copy(wins = if (won) 1 else 0)
+            .let { if (won) it.addMastery(profile.parsedSchool.toSpellSchool(), 4 + roundIndex) else it }
+        val nextRound = if (won && roundIndex < 2) roundIndex + 1 else null
+        val champCardBack = CardBackCatalog.findById(cup.championCardBackId).name
+        val label = when {
+            won && roundIndex >= 2 -> "Champion of ${cup.cupName}! +1 Crown & $champCardBack unlocked!"
+            won -> "Defeated ${opponent.name}! Advanced to ${cup.roundLabel(roundIndex + 1)}."
+            else -> "Eliminated by ${opponent.name} in ${cup.roundLabel(roundIndex)}. Re-enter anytime!"
+        }
+        _duelState.update {
+            it.copy(
+                isPlayerTurn = false,
+                isResolving = false,
+                status = if (won) "victory" else "defeat",
+                winnerLabel = label,
+                xpReward = xp,
+                shardReward = shards,
+                comboSummary = formatComboSummary(finalCombo),
+                nextStageId = null,
+                nextTowerFloor = null,
+                droppedGearName = if (won && roundIndex >= 2) "Card Back: $champCardBack" else null,
+                tournamentRatingDelta = ratingDelta,
+                nextTournamentRound = nextRound,
+                outcomeRecorded = true,
+            )
+        }
+        viewModelScope.launch {
+            repository.recordTournamentMatchOutcome(
+                userId = currentUserId,
+                profile = profile,
+                cup = cup,
+                roundIndex = roundIndex,
+                won = won,
+                xpEarned = xp.toLong(),
+                shardsEarned = shards.toLong(),
+                ratingDelta = ratingDelta.toLong(),
+                comboDelta = finalCombo,
+            )
         }
     }
 
@@ -1119,6 +1577,7 @@ class MainViewModel(
         playerDrawPile.clear()
         playerDrawPile.addAll(playerDeck.shuffled())
         lastObservedRound = 0
+        skipNextOnlineCooldownTick = false
 
         val initialHand = SpellEngine.refillHand(emptyList(), playerDrawPile, playerDeck)
         _duelState.value = DuelUiState(
@@ -1132,6 +1591,8 @@ class MainViewModel(
             shardReward = 75,
             activePet = profile.equippedPet(),
             petCooldown = 0,
+            petUsedThisTurn = false,
+            equippedCardBackId = profile.equippedCardBack().id,
         )
 
         onlineRoomJob = viewModelScope.launch {
@@ -1236,6 +1697,23 @@ class MainViewModel(
         }
 
         _duelState.update { prev ->
+            val turnJustStarted = isMyTurn && !prev.isPlayerTurn
+            val nextPetCd = if (roundAdvanced) {
+                if (skipNextOnlineCooldownTick) {
+                    skipNextOnlineCooldownTick = false
+                    prev.petCooldown
+                } else {
+                    (prev.petCooldown - 1).coerceAtLeast(0)
+                }
+            } else {
+                prev.petCooldown
+            }
+            val nextPetUsedThisTurn = when {
+                roundAdvanced -> false
+                turnJustStarted -> false
+                !isMyTurn -> false
+                else -> prev.petUsedThisTurn
+            }
             prev.copy(
                 room = room,
                 player = me,
@@ -1259,9 +1737,108 @@ class MainViewModel(
                 shardReward = shards,
                 comboSummary = formatComboSummary(finalCombo),
                 nextStageId = null,
-                petCooldown = if (roundAdvanced) (prev.petCooldown - 1).coerceAtLeast(0) else prev.petCooldown,
+                petCooldown = nextPetCd,
+                petUsedThisTurn = nextPetUsedThisTurn,
                 activePet = myProfile.equippedPet(),
             )
+        }
+    }
+
+    /**
+     * Resolves an online Pet spell using the active player's pips and keeps turnUid on the
+     * current player unless the opponent is defeated, allowing a deck spell cast in the same turn.
+     */
+    private fun executeOnlinePetBonusAction(
+        pet: PetDef,
+        petSpell: SpellCard,
+    ) {
+        val state = _duelState.value
+        val room = state.room ?: return
+        val amHost = room.hostUid == currentUserId
+        val oppUid = if (amHost) room.guestUid else room.hostUid
+        if (oppUid.isBlank()) return
+
+        val preservedSelectedCard = state.selectedCardIndex
+        _duelState.update { it.copy(isResolving = true) }
+
+        viewModelScope.launch {
+            var me = state.player
+            var opp = state.opponent
+            val res = SpellEngine.resolveSpell(me, opp, petSpell)
+            me = res.caster
+            opp = res.target
+
+            val finishNow = opp.hp <= 0
+            val actionText = buildString {
+                append("[PET] ")
+                append(res.actionText)
+                if (!finishNow) append(" • Turn continues!")
+            }
+
+            if (!res.fizzled) {
+                val pts = SchoolMasteryCatalog.masteryPointsForCast(petSpell, res.reactionName != null)
+                activeDuelCombo = activeDuelCombo
+                    .copy(
+                        aoeCasts = activeDuelCombo.aoeCasts + if (petSpell.isAoe) 1 else 0,
+                        crits = activeDuelCombo.crits + if (res.critical) 1 else 0,
+                        buffedHits = activeDuelCombo.buffedHits + if (res.hadBuffMultiplier) 1 else 0,
+                        heals = activeDuelCombo.heals + if (res.actionType == "HEAL") 1 else 0,
+                    )
+                    .addMastery(petSpell.school, pts)
+                res.reactionName?.let { recordReactionNames(listOf(it)) }
+                val onlineBurst = nextBurst(
+                    school = res.school,
+                    spellName = petSpell.name,
+                    tier = 2,
+                    reactionName = res.reactionName,
+                    isAoe = petSpell.isAoe,
+                )
+                skipNextOnlineCooldownTick = !finishNow
+                _duelState.update {
+                    it.copy(
+                        player = me,
+                        enemies = listOf(opp),
+                        selectedCardIndex = preservedSelectedCard?.takeIf { idx -> idx in it.hand.indices },
+                        isPlayerTurn = !finishNow,
+                        isResolving = false,
+                        activeBurst = onlineBurst,
+                        petCooldown = pet.activeAbility.cooldownRounds,
+                        petUsedThisTurn = true,
+                        lastSummonSpriteAsset = pet.animatedGifAsset,
+                    )
+                }
+            } else {
+                _duelState.update { it.copy(isResolving = false, isPlayerTurn = true) }
+            }
+
+            val hostFinal = if (amHost) me else opp
+            val guestFinal = if (amHost) opp else me
+
+            repository.submitTurnState(
+                roomCode = room.roomCode,
+                host = hostFinal,
+                guest = guestFinal,
+                nextTurnUid = if (finishNow) oppUid else currentUserId,
+                nextRound = state.round,
+                status = if (finishNow) "finished" else "active",
+                winnerUid = if (finishNow) currentUserId else "",
+                actionText = actionText,
+                actionSchool = res.school.name,
+                actionType = res.actionType,
+            ).onFailure {
+                skipNextOnlineCooldownTick = false
+                _feedbackMessage.value = it.localizedMessage ?: "Failed to cast pet spell."
+                _duelState.update { prev ->
+                    prev.copy(
+                        player = state.player,
+                        enemies = state.enemies,
+                        isResolving = false,
+                        isPlayerTurn = true,
+                        petCooldown = state.petCooldown,
+                        petUsedThisTurn = state.petUsedThisTurn,
+                    )
+                }
+            }
         }
     }
 
@@ -1426,6 +2003,8 @@ class MainViewModel(
 
     override fun onCleared() {
         stopOnlineRoomObserver()
+        hubPresenceJob?.cancel()
+        hubPresenceJob = null
         super.onCleared()
     }
 

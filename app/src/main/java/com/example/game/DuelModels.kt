@@ -39,6 +39,14 @@ data class WizardProfile(
     val ownedPetIds: List<String> = emptyList(),
     val equippedPetId: String = "",
     val petMinigamesWon: Long = 0L,
+    val tournamentWeekId: String = "",
+    val tournamentRound: Long = 0L,
+    val tournamentEliminated: Boolean = false,
+    val tournamentRating: Long = 100L,
+    val tournamentCrowns: Long = 0L,
+    val ownedCardBackIds: List<String> = emptyList(),
+    val equippedCardBackId: String = CardBackCatalog.DEFAULT_ID,
+    val tournamentClaimedRewardIds: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
@@ -99,6 +107,16 @@ data class WizardProfile(
 
     fun petGrantedSpells(): List<SpellCard> =
         equippedPet()?.grantedSpells().orEmpty()
+
+    fun equippedCardBack(): CardBackDef =
+        if (CardBackCatalog.isOwned(this, equippedCardBackId)) {
+            CardBackCatalog.findById(equippedCardBackId)
+        } else {
+            CardBackCatalog.findById(CardBackCatalog.DEFAULT_ID)
+        }
+
+    val tournamentTier: TournamentTier
+        get() = TournamentTier.forRating(tournamentRating)
 
     fun petAsGearBonuses(): GearBonuses {
         val m = equippedPet()?.magicStats ?: return GearBonuses()

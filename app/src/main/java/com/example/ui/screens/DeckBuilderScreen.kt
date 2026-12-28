@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.border
 import com.example.R
+import com.example.game.CardBackCatalog
 import com.example.game.CardPerk
 import com.example.game.CardUpgrade
 import com.example.game.SpellCard
@@ -71,6 +72,7 @@ import com.example.game.SpellCatalog
 import com.example.game.SpellCategory
 import com.example.game.SpellSchool
 import com.example.game.WizardProfile
+import com.example.ui.components.CardBackTile
 import com.example.ui.components.ShardBalancePill
 import com.example.ui.components.SpellDetailDialog
 import com.example.ui.components.spellSchoolIcon
@@ -108,6 +110,7 @@ fun DeckBuilderScreen(
     onCraftPerk: (String, CardPerk) -> Unit,
     onOpenArmory: () -> Unit,
     onOpenPetGuild: () -> Unit = {},
+    onEquipCardBack: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var draftIds by remember(profile.deckCardIds) { mutableStateOf(profile.deckCardIds) }
@@ -122,6 +125,7 @@ fun DeckBuilderScreen(
     var showReactionGuide by remember { mutableStateOf(false) }
     var forgeSpellId by remember { mutableStateOf<String?>(null) }
     var inspectedSpell by remember { mutableStateOf<SpellCard?>(null) }
+    var showCardBacksDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(profile.userId) {
         draftIds = profile.deckCardIds
@@ -342,9 +346,37 @@ fun DeckBuilderScreen(
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = if (petCardCount > 0) "Pet Guild (+$petCardCount)" else "Pet Guild",
+                                text = if (petCardCount > 0) "Pets (+$petCardCount)" else "Pets",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = AstralCyan,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = TwilightSurface,
+                        border = BorderStroke(1.dp, profile.equippedCardBack().foilColor.copy(alpha = 0.7f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { showCardBacksDialog = true }
+                            .testTag("deck_open_card_backs_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            CardBackTile(
+                                cardBack = profile.equippedCardBack(),
+                                modifier = Modifier.width(18.dp),
+                                cornerRadius = 3.dp,
+                            )
+                            Text(
+                                text = "Backs",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = profile.equippedCardBack().foilColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -594,6 +626,71 @@ fun DeckBuilderScreen(
             masteryState = profile.masteryStateFor(spell.school.toSchool()),
             upgrade = upgradesMap[spell.id],
             onDismiss = { inspectedSpell = null },
+        )
+    }
+
+    if (showCardBacksDialog) {
+        val equippedId = profile.equippedCardBack().id
+        AlertDialog(
+            onDismissRequest = { showCardBacksDialog = false },
+            containerColor = ElevatedPlum,
+            title = {
+                Text("Deck Card Backs", color = BurnishedGold, style = MaterialTheme.typography.headlineSmall)
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        "Win Weekly Ranked Tournaments to unlock exclusive card backs.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MistLavender,
+                    )
+                    CardBackCatalog.all.chunked(3).forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            row.forEach { back ->
+                                val owned = CardBackCatalog.isOwned(profile, back.id)
+                                val selected = back.id == equippedId
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable(enabled = owned && !isBusy) {
+                                            onEquipCardBack(back.id)
+                                            showCardBacksDialog = false
+                                        },
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    CardBackTile(
+                                        cardBack = back,
+                                        locked = !owned,
+                                        selected = selected,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        cornerRadius = 8.dp,
+                                    )
+                                    Text(
+                                        text = back.name,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) BurnishedGold else StarlightWhite,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCardBacksDialog = false }) {
+                    Text("Close", color = BurnishedGold)
+                }
+            },
         )
     }
 

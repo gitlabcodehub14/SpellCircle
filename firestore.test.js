@@ -363,3 +363,110 @@ test("Duel rooms: create, join, turn play with reactions, list alignment, forfei
     })
   );
 });
+
+test("Hub presence: owner writes own coords, signed-in players can list, bad payloads fail", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const past = new Date(Date.now() - 2000);
+
+  const validAlice = {
+    userId: ALICE_UID,
+    wizardName: "Ember Mage",
+    school: "PYROMANCY",
+    x: 800,
+    y: 620,
+    facingX: 0.0,
+    facingY: 1.0,
+    updatedAt: past,
+  };
+
+  // Unauthenticated access denied
+  await assertFails(unauthDb.collection("hub_presence").get());
+  await assertFails(unauthDb.collection("hub_presence").doc(ALICE_UID).set(validAlice));
+
+  // Owner can write & update own presence
+  await assertSucceeds(aliceDb.collection("hub_presence").doc(ALICE_UID).set(validAlice));
+  await assertSucceeds(
+    aliceDb.collection("hub_presence").doc(ALICE_UID).update({
+      x: 1240,
+      y: 360,
+      facingX: 0.8,
+      facingY: -0.6,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Another signed-in player can read/list hub presence, but cannot modify Alice's doc
+  await assertSucceeds(bobDb.collection("hub_presence").get());
+  await assertFails(
+    bobDb.collection("hub_presence").doc(ALICE_UID).update({
+      x: 100,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Out-of-bounds coordinates & ghost fields rejected
+  await assertFails(
+    aliceDb.collection("hub_presence").doc(ALICE_UID).update({
+      x: 9999,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("hub_presence").doc(ALICE_UID).update({
+      isAdmin: true,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Owner can clean up presence on exit
+  await assertSucceeds(aliceDb.collection("hub_presence").doc(ALICE_UID).delete());
+});
+
+test("Weekly ranked tournament fields: owner updates succeed, cross-user and out-of-bounds fail", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  const aliceProfile = validProfile(ALICE_UID, {
+    tournamentWeekId: "2026-W53",
+    tournamentRound: 0,
+    tournamentEliminated: false,
+    tournamentRating: 100,
+    tournamentCrowns: 0,
+    ownedCardBackIds: ["classic_obsidian"],
+    equippedCardBackId: "classic_obsidian",
+    tournamentClaimedRewardIds: [],
+  });
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).set(aliceProfile));
+
+  // Owner can advance bracket, claim reward, unlock & equip exclusive card back
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      tournamentRound: 3,
+      tournamentEliminated: false,
+      tournamentRating: 280,
+      tournamentCrowns: 1,
+      ownedCardBackIds: ["classic_obsidian", "week_void_eclipse"],
+      equippedCardBackId: "week_void_eclipse",
+      tournamentClaimedRewardIds: ["qf_chest", "sf_chest", "champ_chest"],
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Another player cannot modify Alice's tournament progress
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).update({
+      tournamentRating: 9999,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Out-of-bounds rating rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      tournamentRating: 500000,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});

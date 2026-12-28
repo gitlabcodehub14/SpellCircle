@@ -286,6 +286,48 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "HubPresence": {
+      "title": "HubPresence",
+      "description": "Live world coordinates and wizard identity for players currently exploring the Citadel Hub.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player."
+        },
+        "wizardName": {
+          "type": "string",
+          "description": "Display name shown over the player avatar and minimap (2-24 chars)."
+        },
+        "school": {
+          "type": "string",
+          "enum": ["PYROMANCY", "CRYOMANCY", "ELECTROMANCY", "CHRONOMANCY", "MYTHOMANCY", "NECROMANCY", "ARCANE", "FIRE", "STORM", "ICE", "LIFE", "MYTH", "DEATH", "BALANCE", "UNIVERSAL"],
+          "description": "Primary arcane school."
+        },
+        "x": {
+          "type": "number",
+          "description": "World X coordinate (0-1600)."
+        },
+        "y": {
+          "type": "number",
+          "description": "World Y coordinate (0-1200)."
+        },
+        "facingX": {
+          "type": "number",
+          "description": "Normalized facing X direction (-1.5 to 1.5)."
+        },
+        "facingY": {
+          "type": "number",
+          "description": "Normalized facing Y direction (-1.5 to 1.5)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated while moving in the hub."
+        }
+      },
+      "required": ["userId", "wizardName", "school", "x", "y", "facingX", "facingY", "updatedAt"]
     }
   },
   "firestore": {
@@ -296,6 +338,10 @@
     "/duel_rooms/{roomId}": {
       "schema": { "$ref": "#/entities/DuelRoom" },
       "description": "Real-time turn-based 1v1 multiplayer duel rooms keyed by 6-char room code."
+    },
+    "/hub_presence/{userId}": {
+      "schema": { "$ref": "#/entities/HubPresence" },
+      "description": "Live exploration hub coordinates so players can see each other in the hub and minimap overlay."
     }
   }
 }
