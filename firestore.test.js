@@ -43,6 +43,11 @@ function validProfile(uid, overrides = {}) {
     equippedWeaponId: "",
     equippedTomeId: "",
     towerRecords: [],
+    petGuildUnlocked: false,
+    petShards: 0,
+    ownedPetIds: [],
+    equippedPetId: "",
+    petMinigamesWon: 0,
     createdAt: past,
     updatedAt: past,
     ...overrides,
@@ -213,6 +218,33 @@ test("Wizard profile: owner CRUD succeeds, progression & legacy schools work, ba
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       towerRecords: tooManyTowers,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Allow unlocking Pet Guild, earning Pet Shards, and buying/equipping a Pet
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      petGuildUnlocked: true,
+      petShards: 120,
+      ownedPetIds: ["pet_goggled_octo", "pet_phoenix_chick"],
+      equippedPetId: "pet_phoenix_chick",
+      petMinigamesWon: 3,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject negative petShards and oversized ownedPetIds (> 32)
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      petShards: -5,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  const tooManyPets = Array.from({ length: 33 }, (_, i) => `pet_${i}`);
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      ownedPetIds: tooManyPets,
       updatedAt: new Date(Date.now() - 500),
     })
   );

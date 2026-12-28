@@ -70,6 +70,11 @@ service cloud.firestore {
              (!('equippedWeaponId' in data) || (data.equippedWeaponId is string && data.equippedWeaponId.size() <= 64)) &&
              (!('equippedTomeId' in data) || (data.equippedTomeId is string && data.equippedTomeId.size() <= 64)) &&
              (!('towerRecords' in data) || isValidBoundedStringList(data.towerRecords, 0, 16)) &&
+             (!('petGuildUnlocked' in data) || (data.petGuildUnlocked is bool)) &&
+             (!('petShards' in data) || (data.petShards is int && data.petShards >= 0 && data.petShards <= 100000)) &&
+             (!('ownedPetIds' in data) || isValidBoundedStringList(data.ownedPetIds, 0, 32)) &&
+             (!('equippedPetId' in data) || (data.equippedPetId is string && data.equippedPetId.size() <= 64)) &&
+             (!('petMinigamesWon' in data) || (data.petMinigamesWon is int && data.petMinigamesWon >= 0 && data.petMinigamesWon <= 100000)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -124,6 +129,7 @@ service cloud.firestore {
                          'claimedDailyIds', 'careerCounters', 'claimedAchievementIds',
                          'ownedGearIds', 'equippedHatId', 'equippedRobeId', 'equippedBootsId',
                          'equippedWeaponId', 'equippedTomeId', 'towerRecords',
+                         'petGuildUnlocked', 'petShards', 'ownedPetIds', 'equippedPetId', 'petMinigamesWon',
                          'createdAt', 'updatedAt'
                        ]) &&
                        isValidWizardProfile(incoming());
@@ -141,6 +147,7 @@ service cloud.firestore {
                          'claimedDailyIds', 'careerCounters', 'claimedAchievementIds',
                          'ownedGearIds', 'equippedHatId', 'equippedRobeId', 'equippedBootsId',
                          'equippedWeaponId', 'equippedTomeId', 'towerRecords',
+                         'petGuildUnlocked', 'petShards', 'ownedPetIds', 'equippedPetId', 'petMinigamesWon',
                          'updatedAt'
                        ]);
 

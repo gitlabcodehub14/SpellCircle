@@ -185,7 +185,9 @@ object DungeonTowerCatalog {
             }
             val portrait = when (poolEntry.second) {
                 School.PYROMANCY, School.ARCANE -> if (idx == 0) R.drawable.img_boss_ember else null
-                School.ELECTROMANCY, School.NECROMANCY -> if (idx == 0) R.drawable.img_boss_tempest else null
+                School.ELECTROMANCY -> if (idx == 0) R.drawable.img_boss_tempest else null
+                School.NECROMANCY -> if (idx == 0) R.drawable.img_boss_hollow_queen else null
+                School.CHRONOMANCY -> if (idx == 0) R.drawable.img_enemy_spore_guardian else null
                 else -> null
             }
             CombatantState(

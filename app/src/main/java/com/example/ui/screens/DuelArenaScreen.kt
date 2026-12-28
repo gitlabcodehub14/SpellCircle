@@ -36,6 +36,8 @@ import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.HourglassTop
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SkipNext
@@ -72,17 +74,25 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.game.CombatTriangle
 import com.example.game.CombatantState
+import com.example.game.CustomArtRegistry
 import com.example.game.MatchupKind
+import com.example.game.SpellCard
 import com.example.game.SpellEngine
+import com.example.ui.components.AnimatedSpriteView
 import com.example.ui.components.AsyncDrawableImage
+import com.example.ui.components.EnemyDetailDialog
 import com.example.ui.components.HangingEffectsRow
 import com.example.ui.components.HpBarMeter
+import com.example.ui.components.PetDetailDialog
 import com.example.ui.components.PipRow
 import com.example.ui.components.SchoolBadge
 import com.example.ui.components.SchoolEmblemCircle
 import com.example.ui.components.SpellBurstOverlay
 import com.example.ui.components.SpellCardTile
+import com.example.ui.components.SpellDetailDialog
+import com.example.ui.components.StatusEffectsDetailDialog
 import com.example.ui.theme.ArcaneOutline
+import com.example.ui.theme.AstralCyan
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.DamageRed
 import com.example.ui.theme.FizzleAmber
@@ -107,11 +117,16 @@ fun DuelArenaScreen(
     onLeaveDuel: () -> Unit,
     onShowMessage: (String) -> Unit,
     onBurstFinished: (Long) -> Unit = {},
+    onInvokePetAbility: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var showLeaveConfirm by remember { mutableStateOf(false) }
     var showLog by remember { mutableStateOf(false) }
+    var inspectedEnemy by remember { mutableStateOf<CombatantState?>(null) }
+    var inspectedSpell by remember { mutableStateOf<SpellCard?>(null) }
+    var inspectedStatusOwner by remember { mutableStateOf<CombatantState?>(null) }
+    var showPetDialog by remember { mutableStateOf(false) }
 
     BackHandler {
         if (state.status == "victory" || state.status == "defeat") {
@@ -294,18 +309,21 @@ fun DuelArenaScreen(
             } else {
                 val isAoeSelected = state.isAoeSelected
                 if (state.enemies.size == 1) {
+                    val onlyEnemy = state.enemies.first()
                     SingleOpponentCard(
-                        enemy = state.enemies.first(),
-                        isAoeTarget = isAoeSelected && state.enemies.first().isAlive,
+                        enemy = onlyEnemy,
+                        isAoeTarget = isAoeSelected && onlyEnemy.isAlive,
+                        onInspectEnemy = { inspectedEnemy = onlyEnemy },
+                        onInspectEffects = { inspectedStatusOwner = onlyEnemy },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp),
+                            .padding(horizontal = 12.dp),
                     )
                 } else {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp),
+                            .padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         state.enemies.forEachIndexed { idx, enemy ->
@@ -315,6 +333,7 @@ fun DuelArenaScreen(
                                 isSelected = isSelected,
                                 isAoeTarget = isAoeSelected && enemy.isAlive,
                                 onClick = { onSelectTarget(idx) },
+                                onInspect = { inspectedEnemy = enemy },
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("enemy_target_$idx"),
@@ -323,7 +342,11 @@ fun DuelArenaScreen(
                     }
                     val activeTarget = state.enemies.getOrNull(state.selectedTargetIndex)
                     if (activeTarget != null && activeTarget.effects.isNotEmpty() && activeTarget.isAlive) {
-                        Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp, vertical = 3.dp)
+                                .clickable { inspectedStatusOwner = activeTarget },
+                        ) {
                             HangingEffectsRow(effects = activeTarget.effects)
                         }
                     }
@@ -479,7 +502,10 @@ fun DuelArenaScreen(
                                 color = MistLavender,
                             )
                         }
-                        HangingEffectsRow(effects = state.player.effects)
+                        HangingEffectsRow(
+                            effects = state.player.effects,
+                            modifier = Modifier.clickable { inspectedStatusOwner = state.player },
+                        )
                     }
                 }
 
@@ -527,10 +553,112 @@ fun DuelArenaScreen(
                         selectedCard,
                     )
 
+                // Active Pet Assist + Selected Spell Details Row
+                val equippedPet = state.activePet
+                if (equippedPet != null || selectedCard != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (equippedPet != null) {
+                            val canAffordPet = SpellEngine.canAffordPetAbility(state.player, equippedPet)
+                            val ready = state.isPlayerTurn && !state.isResolving && state.petCooldown == 0 && canAffordPet
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (ready) AstralCyan.copy(alpha = 0.2f) else TwilightSurface.copy(alpha = 0.9f),
+                                border = BorderStroke(
+                                    1.2.dp,
+                                    if (ready) AstralCyan else ArcaneOutline,
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clickable(enabled = ready, onClick = onInvokePetAbility)
+                                    .testTag("arena_pet_assist_button"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(ObsidianNight),
+                                    ) {
+                                        AnimatedSpriteView(
+                                            assetGifPath = equippedPet.animatedGifAsset,
+                                            fallbackRes = equippedPet.portraitRes,
+                                            contentDescription = equippedPet.name,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (state.petCooldown > 0) {
+                                                "${equippedPet.name} (CD ${state.petCooldown})"
+                                            } else {
+                                                "PET: ${equippedPet.activeAbility.name}"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (ready) AstralCyan else MistLavender,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "Uses ${equippedPet.activeAbility.pipCost} of your pip(s) • 100% acc",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (canAffordPet) BurnishedGold else DamageRed,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { showPetDialog = true },
+                                        modifier = Modifier.testTag("arena_pet_info_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Info,
+                                            contentDescription = "Pet details",
+                                            tint = AstralCyan,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (selectedCard != null) {
+                            OutlinedButton(
+                                onClick = { inspectedSpell = selectedCard },
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, selectedCard.school.primaryColor.copy(alpha = 0.7f)),
+                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("arena_spell_info_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Info,
+                                    contentDescription = "Spell details",
+                                    tint = selectedCard.school.glowColor,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text("Info", color = selectedCard.school.glowColor, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     OutlinedButton(
@@ -539,7 +667,7 @@ fun DuelArenaScreen(
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, ArcaneOutline),
                         modifier = Modifier
-                            .height(50.dp)
+                            .height(48.dp)
                             .testTag("pass_turn_button"),
                     ) {
                         Icon(Icons.Filled.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -553,7 +681,7 @@ fun DuelArenaScreen(
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, ArcaneOutline),
                         modifier = Modifier
-                            .height(50.dp)
+                            .height(48.dp)
                             .testTag("discard_card_button"),
                     ) {
                         Icon(Icons.Filled.DeleteOutline, contentDescription = "Discard selected card", modifier = Modifier.size(18.dp))
@@ -569,7 +697,7 @@ fun DuelArenaScreen(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .height(50.dp)
+                            .height(48.dp)
                             .testTag("cast_spell_button"),
                     ) {
                         Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -594,6 +722,29 @@ fun DuelArenaScreen(
             onFinished = onBurstFinished,
             modifier = Modifier.fillMaxSize(),
         )
+
+        // Optional animated summon/pet sprite preview during high-impact casts
+        val summonAsset = state.lastSummonSpriteAsset
+        if (state.activeBurst != null && !summonAsset.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 128.dp)
+                    .size(132.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(ObsidianNight.copy(alpha = 0.65f))
+                    .border(1.5.dp, BurnishedGold.copy(alpha = 0.7f), RoundedCornerShape(18.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                AnimatedSpriteView(
+                    assetGifPath = summonAsset,
+                    fallbackRes = R.drawable.img_spell_phoenix,
+                    contentDescription = "Animated spell summon",
+                    scaleType = android.widget.ImageView.ScaleType.FIT_CENTER,
+                    modifier = Modifier.fillMaxSize().padding(4.dp),
+                )
+            }
+        }
 
         if (state.status == "victory" || state.status == "defeat") {
             val won = state.status == "victory"
@@ -782,12 +933,49 @@ fun DuelArenaScreen(
             },
         )
     }
+
+    inspectedEnemy?.let { enemy ->
+        EnemyDetailDialog(
+            enemy = enemy,
+            playerSchool = state.player.school,
+            onDismiss = { inspectedEnemy = null },
+        )
+    }
+
+    inspectedSpell?.let { spell ->
+        SpellDetailDialog(
+            spell = spell,
+            playerSchool = state.player.school,
+            opponentSchool = state.opponent.school,
+            onDismiss = { inspectedSpell = null },
+        )
+    }
+
+    inspectedStatusOwner?.let { owner ->
+        StatusEffectsDetailDialog(
+            ownerName = owner.name,
+            effects = owner.effects,
+            onDismiss = { inspectedStatusOwner = null },
+        )
+    }
+
+    if (showPetDialog && state.activePet != null) {
+        PetDetailDialog(
+            pet = state.activePet,
+            isOwned = true,
+            isEquipped = true,
+            canAfford = true,
+            onDismiss = { showPetDialog = false },
+        )
+    }
 }
 
 @Composable
 private fun SingleOpponentCard(
     enemy: CombatantState,
     isAoeTarget: Boolean,
+    onInspectEnemy: () -> Unit,
+    onInspectEffects: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -797,26 +985,27 @@ private fun SingleOpponentCard(
             width = if (isAoeTarget) 2.5.dp else 1.5.dp,
             color = if (isAoeTarget) BurnishedGold else enemy.school.primaryColor.copy(alpha = 0.65f),
         ),
-        modifier = modifier,
+        modifier = modifier.clickable(onClick = onInspectEnemy),
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (enemy.portraitRes != null) {
-                    AsyncDrawableImage(
-                        resId = enemy.portraitRes,
+                    AnimatedSpriteView(
+                        assetGifPath = CustomArtRegistry.animatedGifForPortrait(enemy.portraitRes),
+                        fallbackRes = enemy.portraitRes,
                         contentDescription = enemy.name,
                         modifier = Modifier
-                            .size(56.dp)
+                            .size(58.dp)
                             .clip(CircleShape)
                             .border(2.dp, enemy.school.primaryColor, CircleShape),
                     )
                 } else {
-                    SchoolEmblemCircle(school = enemy.school, size = 56.dp)
+                    SchoolEmblemCircle(school = enemy.school, size = 54.dp)
                 }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -824,10 +1013,11 @@ private fun SingleOpponentCard(
                     ) {
                         Text(
                             text = enemy.name,
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleMedium,
                             color = StarlightWhite,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         SchoolBadge(school = enemy.school, compact = true)
                         if (isAoeTarget) {
@@ -845,9 +1035,15 @@ private fun SingleOpponentCard(
                     Spacer(Modifier.height(4.dp))
                     HpBarMeter(hp = enemy.hp, maxHp = enemy.maxHp, accentColor = enemy.school.primaryColor)
                 }
+                IconButton(onClick = onInspectEnemy, modifier = Modifier.testTag("enemy_info_button")) {
+                    Icon(Icons.Filled.Info, contentDescription = "Enemy info", tint = AstralCyan, modifier = Modifier.size(18.dp))
+                }
             }
             PipRow(regularPips = enemy.regularPips, powerPips = enemy.powerPips)
-            HangingEffectsRow(effects = enemy.effects)
+            HangingEffectsRow(
+                effects = enemy.effects,
+                modifier = Modifier.clickable(onClick = onInspectEffects),
+            )
         }
     }
 }
@@ -858,6 +1054,7 @@ private fun CompactEnemyTargetCard(
     isSelected: Boolean,
     isAoeTarget: Boolean,
     onClick: () -> Unit,
+    onInspect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val borderColor = when {
@@ -879,10 +1076,11 @@ private fun CompactEnemyTargetCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Box(modifier = Modifier.size(44.dp)) {
+            Box(modifier = Modifier.size(46.dp)) {
                 if (enemy.portraitRes != null) {
-                    AsyncDrawableImage(
-                        resId = enemy.portraitRes,
+                    AnimatedSpriteView(
+                        assetGifPath = CustomArtRegistry.animatedGifForPortrait(enemy.portraitRes),
+                        fallbackRes = enemy.portraitRes,
                         contentDescription = enemy.name,
                         modifier = Modifier
                             .fillMaxSize()
@@ -945,6 +1143,14 @@ private fun CompactEnemyTargetCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (enemy.isAlive) {
+                Text(
+                    text = "Details",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AstralCyan,
+                    modifier = Modifier.clickable(onClick = onInspect).padding(horizontal = 4.dp, vertical = 2.dp),
+                )
+            }
         }
     }
 }

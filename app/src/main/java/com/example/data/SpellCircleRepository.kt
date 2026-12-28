@@ -14,6 +14,8 @@ import com.example.game.DungeonTowerCatalog
 import com.example.game.GearItem
 import com.example.game.GearSlot
 import com.example.game.HangingEffect
+import com.example.game.PetDef
+import com.example.game.PetGuildRules
 import com.example.game.School
 import com.example.game.SpellCatalog
 import com.example.game.TowerRunDef
@@ -110,6 +112,11 @@ class SpellCircleRepository(
                     "equippedWeaponId" to "",
                     "equippedTomeId" to "",
                     "towerRecords" to emptyList<String>(),
+                    "petGuildUnlocked" to false,
+                    "petShards" to 0L,
+                    "ownedPetIds" to emptyList<String>(),
+                    "equippedPetId" to "",
+                    "petMinigamesWon" to 0L,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
@@ -456,6 +463,157 @@ class SpellCircleRepository(
             db.collection("users").document(userId).update(
                 mapOf(
                     slotFieldName(slot) to "",
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun unlockPetGuild(
+        userId: String,
+        profile: WizardProfile,
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user changed." }
+            if (profile.petGuildUnlocked) {
+                return Result.success(Unit)
+            }
+            if (!PetGuildRules.canUnlock(profile)) {
+                return Result.failure(IllegalStateException("Complete all Pet Guild requirements first."))
+            }
+            db.collection("users").document(userId).update(
+                mapOf(
+                    "petGuildUnlocked" to true,
+                    "petShards" to (profile.petShards + 50L).coerceAtMost(100000L),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun awardPetMinigameShards(
+        userId: String,
+        profile: WizardProfile,
+        shardsEarned: Int,
+    ): Result<Int> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user changed." }
+            if (!profile.petGuildUnlocked) {
+                return Result.failure(IllegalStateException("Unlock the Pet Guild first."))
+            }
+            val reward = shardsEarned.coerceIn(1, 100)
+            db.collection("users").document(userId).update(
+                mapOf(
+                    "petShards" to (profile.petShards + reward.toLong()).coerceAtMost(100000L),
+                    "petMinigamesWon" to FieldValue.increment(1L),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(reward)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun buyPet(
+        userId: String,
+        profile: WizardProfile,
+        pet: PetDef,
+    ): Result<Boolean> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user changed." }
+            if (!profile.petGuildUnlocked) {
+                return Result.failure(IllegalStateException("Unlock the Pet Guild first."))
+            }
+            val owned = profile.ownedPetIds.toSet()
+            if (pet.id in owned) {
+                return Result.failure(IllegalStateException("You already own ${pet.name}."))
+            }
+            if (owned.size >= 32) {
+                return Result.failure(IllegalStateException("Your Pet Sanctuary is full."))
+            }
+            if (profile.petShards < pet.pricePetShards) {
+                return Result.failure(
+                    IllegalStateException("Need ${pet.pricePetShards} Pet Shards for ${pet.name}.")
+                )
+            }
+            val shouldAutoEquip = profile.equippedPetId.isBlank()
+            val updates = mutableMapOf<String, Any>(
+                "petShards" to (profile.petShards - pet.pricePetShards).coerceAtLeast(0L),
+                "ownedPetIds" to (owned + pet.id).toList(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            if (shouldAutoEquip) {
+                updates["equippedPetId"] = pet.id
+            }
+            db.collection("users").document(userId).update(updates).await()
+            Result.success(shouldAutoEquip)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun equipPet(
+        userId: String,
+        profile: WizardProfile,
+        pet: PetDef,
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user changed." }
+            if (pet.id !in profile.ownedPetIds) {
+                return Result.failure(IllegalStateException("Adopt ${pet.name} in the Pet Guild first."))
+            }
+            db.collection("users").document(userId).update(
+                mapOf(
+                    "equippedPetId" to pet.id,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun unequipPet(
+        userId: String,
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user changed." }
+            db.collection("users").document(userId).update(
+                mapOf(
+                    "equippedPetId" to "",
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
             ).await()

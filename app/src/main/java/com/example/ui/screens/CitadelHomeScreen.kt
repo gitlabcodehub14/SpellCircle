@@ -60,16 +60,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material.icons.filled.Collections
+import androidx.compose.material.icons.filled.Pets
 import com.example.game.CampaignCatalog
 import com.example.game.CampaignStage
+import com.example.game.CustomArtRegistry
 import com.example.game.School
 import com.example.game.SchoolMasteryCatalog
 import com.example.game.WizardProfile
+import com.example.ui.components.AnimatedSpriteView
 import com.example.ui.components.AsyncDrawableImage
+import com.example.ui.components.CustomAssetsShowcaseDialog
 import com.example.ui.components.SchoolBadge
 import com.example.ui.components.SchoolEmblemCircle
 import com.example.ui.components.ShardBalancePill
 import com.example.ui.theme.ArcaneOutline
+import com.example.ui.theme.AstralCyan
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.ElevatedPlum
 import com.example.ui.theme.HealGreen
@@ -88,12 +94,14 @@ fun CitadelHomeScreen(
     onGoToFriends: () -> Unit,
     onGoToDeck: () -> Unit,
     onGoToArmory: () -> Unit,
+    onGoToPetGuild: () -> Unit = {},
     onUpdateIdentity: (String, School) -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showEditDialog by remember { mutableStateOf(false) }
     var showMasteryDialog by remember { mutableStateOf(false) }
+    var showModelsDialog by remember { mutableStateOf(false) }
     val clearedCount = profile.soloCleared.toInt().coerceIn(0, CampaignCatalog.stages.size)
     val nextStage = CampaignCatalog.stages.firstOrNull { it.stageNumber > clearedCount }
         ?: CampaignCatalog.stages.first()
@@ -451,6 +459,85 @@ fun CitadelHomeScreen(
                 }
             }
 
+            // Pet Guild & Custom Animated Models Row
+            item {
+                val equippedPet = profile.equippedPet()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = VelvetSurfaceVariant,
+                        border = BorderStroke(1.dp, AstralCyan.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .weight(1.4f)
+                            .clickable(onClick = onGoToPetGuild)
+                            .testTag("card_pet_guild"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Pets,
+                                contentDescription = "Pet Guild",
+                                tint = AstralCyan,
+                                modifier = Modifier.size(26.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Pet Guild",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = StarlightWhite,
+                                )
+                                Text(
+                                    text = when {
+                                        !profile.petGuildUnlocked -> "Complete 3 trials to unlock"
+                                        equippedPet != null -> "${equippedPet.name} • ${profile.petShards} Shards"
+                                        else -> "Minigames & Pets • ${profile.petShards} Shards"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AstralCyan,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = VelvetSurfaceVariant,
+                        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .weight(0.7f)
+                            .clickable { showModelsDialog = true }
+                            .testTag("card_custom_models"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Collections,
+                                contentDescription = "Custom Models Gallery",
+                                tint = BurnishedGold,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Sprites",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = BurnishedGold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
             // Campaign Preview Header
             item {
                 Row(
@@ -504,6 +591,10 @@ fun CitadelHomeScreen(
             profile = profile,
             onDismiss = { showMasteryDialog = false },
         )
+    }
+
+    if (showModelsDialog) {
+        CustomAssetsShowcaseDialog(onDismiss = { showModelsDialog = false })
     }
 }
 
@@ -745,8 +836,9 @@ private fun CompactStageCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (stage.portraitRes != null) {
-                AsyncDrawableImage(
-                    resId = stage.portraitRes,
+                AnimatedSpriteView(
+                    assetGifPath = CustomArtRegistry.animatedGifForPortrait(stage.portraitRes),
+                    fallbackRes = stage.portraitRes,
                     contentDescription = stage.bossName,
                     modifier = Modifier
                         .size(62.dp)

@@ -94,6 +94,26 @@
           "type": "array",
           "description": "Compact dungeon/tower best floor records formatted as runId:floor (max 16)."
         },
+        "petGuildUnlocked": {
+          "type": "boolean",
+          "description": "Whether the wizard has completed the unlock trials for the Pet Guild."
+        },
+        "petShards": {
+          "type": "integer",
+          "description": "Pet Shards earned from Pet Guild minigames to adopt Pets (0-100000)."
+        },
+        "ownedPetIds": {
+          "type": "array",
+          "description": "IDs of adopted companion pets (max 32)."
+        },
+        "equippedPetId": {
+          "type": "string",
+          "description": "Currently equipped companion pet ID, or empty string."
+        },
+        "petMinigamesWon": {
+          "type": "integer",
+          "description": "Total Pet Guild minigames completed (0-100000)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

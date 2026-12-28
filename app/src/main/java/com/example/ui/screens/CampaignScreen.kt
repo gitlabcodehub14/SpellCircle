@@ -50,11 +50,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.game.CampaignCatalog
 import com.example.game.CampaignStage
+import com.example.game.CustomArtRegistry
 import com.example.game.DungeonTowerCatalog
 import com.example.game.GearCatalog
 import com.example.game.RunKind
 import com.example.game.TowerRunDef
 import com.example.game.WizardProfile
+import com.example.ui.components.AnimatedSpriteView
 import com.example.ui.components.AsyncDrawableImage
 import com.example.ui.components.SchoolBadge
 import com.example.ui.components.SchoolEmblemCircle
@@ -520,8 +522,9 @@ private fun CampaignStageCard(
             ) {
                 Box(modifier = Modifier.size(64.dp)) {
                     if (stage.portraitRes != null) {
-                        AsyncDrawableImage(
-                            resId = stage.portraitRes,
+                        AnimatedSpriteView(
+                            assetGifPath = CustomArtRegistry.animatedGifForPortrait(stage.portraitRes),
+                            fallbackRes = stage.portraitRes,
                             contentDescription = stage.bossName,
                             modifier = Modifier
                                 .fillMaxSize()

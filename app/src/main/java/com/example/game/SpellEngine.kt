@@ -25,6 +25,10 @@ object SpellEngine {
         return (regularPips + powerPips * powerValue) >= spell.pipCost
     }
 
+    /** Checks whether the player has enough pips for their equipped Pet to consume. */
+    fun canAffordPetAbility(player: CombatantState, pet: PetDef): Boolean =
+        canAfford(player.school, player.regularPips, player.powerPips, pet.activeAbility.toBattleSpell())
+
     fun spendPips(
         wizardSchool: School,
         regularPips: Int,

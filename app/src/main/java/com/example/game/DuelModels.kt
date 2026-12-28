@@ -34,6 +34,11 @@ data class WizardProfile(
     val equippedWeaponId: String = "",
     val equippedTomeId: String = "",
     val towerRecords: List<String> = emptyList(), // "runId:bestFloor"
+    val petGuildUnlocked: Boolean = false,
+    val petShards: Long = 0L,
+    val ownedPetIds: List<String> = emptyList(),
+    val equippedPetId: String = "",
+    val petMinigamesWon: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
@@ -89,10 +94,29 @@ data class WizardProfile(
     fun bestFloorFor(runId: String): Int =
         parsedTowerRecords[runId] ?: 0
 
+    fun equippedPet(): PetDef? =
+        equippedPetId.takeIf { it.isNotBlank() && it in ownedPetIds }?.let(PetCatalog::findById)
+
+    fun petGrantedSpells(): List<SpellCard> =
+        equippedPet()?.grantedSpells().orEmpty()
+
+    fun petAsGearBonuses(): GearBonuses {
+        val m = equippedPet()?.magicStats ?: return GearBonuses()
+        return GearBonuses(
+            maxHp = m.hpBonus,
+            damagePercent = m.power,
+            accuracy = m.accuracyBonus,
+            critChance = m.critBonus,
+            powerPipChance = m.pipSynergy,
+            shieldPercent = m.shieldBonus,
+        )
+    }
+
     fun effectiveMaxHp(): Int =
         parsedSchool.baseHp +
             SchoolMasteryCatalog.totalMaxHpBonus(schoolMasteryRanks) +
-            totalGearBonuses().maxHp
+            totalGearBonuses().maxHp +
+            (equippedPet()?.magicStats?.hpBonus ?: 0)
 
     fun parsedDailyCounters(today: String = CounterKeys.todayUtc()): Map<String, Int> =
         if (dailyDate == today) CounterKeys.decode(dailyCounters) else emptyMap()
@@ -289,14 +313,15 @@ object CampaignCatalog {
             tip = "Mythomancy boosts +25% vs Chrono! Stack Blade + Trap before unloading your finisher.",
             xpReward = 175,
             shardReward = 150,
-            portraitRes = null,
+            portraitRes = R.drawable.img_enemy_spore_guardian,
             enemies = listOf(
                 CampaignEnemySpec(
-                    name = "Aethel",
-                    title = "Chrono Keeper",
+                    name = "Spore Guardian",
+                    title = "Chrono Mushroom Golem",
                     school = School.CHRONOMANCY,
                     maxHp = 730,
                     damageScale = 0.92f,
+                    portraitRes = R.drawable.img_enemy_spore_guardian,
                     deckIds = listOf("chrono_dart", "vital_loop", "rewind_mend", "rift_pulse", "timeless_ward"),
                 ),
                 CampaignEnemySpec(
@@ -345,20 +370,21 @@ object CampaignCatalog {
             stageNumber = 6,
             romanNumeral = "VI",
             chapterTitle = "Obsidian Crypt",
-            bossName = "Morvath & Wisp Thrall",
+            bossName = "The Hollow Queen & Thrall",
             difficulty = "Dreadlord",
             archetype = BossArchetype.NECRO_DRAIN,
-            tip = "Necromancy heals 50% of damage dealt! Counter with Chronomancy (+25%) and burst him down.",
+            tip = "Necromancy heals 50% of damage dealt! Counter with Chronomancy (+25%) and burst her down.",
             xpReward = 240,
             shardReward = 210,
-            portraitRes = null,
+            portraitRes = R.drawable.img_boss_hollow_queen,
             enemies = listOf(
                 CampaignEnemySpec(
-                    name = "Morvath",
-                    title = "Grave Sovereign",
+                    name = "Hollow Queen",
+                    title = "Crypt Sovereign",
                     school = School.NECROMANCY,
                     maxHp = 840,
                     damageScale = 0.96f,
+                    portraitRes = R.drawable.img_boss_hollow_queen,
                     deckIds = listOf("shade_bolt", "wraith_bite", "dread_mist", "necro_blade", "grim_reaper"),
                 ),
                 CampaignEnemySpec(

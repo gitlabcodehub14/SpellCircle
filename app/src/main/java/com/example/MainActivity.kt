@@ -71,6 +71,7 @@ import com.example.ui.screens.CitadelHomeScreen
 import com.example.ui.screens.DeckBuilderScreen
 import com.example.ui.screens.DuelArenaScreen
 import com.example.ui.screens.FriendsLobbyScreen
+import com.example.ui.screens.PetGuildScreen
 import com.example.ui.screens.QuestsScreen
 import com.example.ui.screens.ShopArmoryScreen
 import com.example.ui.theme.BurnishedGold
@@ -212,6 +213,7 @@ private fun AuthenticatedSpellCircle(
 
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.CITADEL) }
     var showArmory by rememberSaveable { mutableStateOf(false) }
+    var showPetGuild by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(feedback) {
         feedback?.let { msg ->
@@ -237,6 +239,7 @@ private fun AuthenticatedSpellCircle(
                     scope.launchSnackbar(snackbarHostState, msg)
                 },
                 onBurstFinished = viewModel::clearActiveBurst,
+                onInvokePetAbility = viewModel::invokePetAbility,
             )
             SnackbarHost(
                 hostState = snackbarHostState,
@@ -266,9 +269,10 @@ private fun AuthenticatedSpellCircle(
                         MainTab.entries.forEach { tab ->
                             val selected = selectedTab == tab
                             NavigationBarItem(
-                                selected = selected && !showArmory,
+                                selected = selected && !showArmory && !showPetGuild,
                                 onClick = {
                                     showArmory = false
+                                    showPetGuild = false
                                     selectedTab = tab
                                 },
                                 icon = {
@@ -312,9 +316,10 @@ private fun AuthenticatedSpellCircle(
                         MainTab.entries.forEach { tab ->
                             val selected = selectedTab == tab
                             NavigationRailItem(
-                                selected = selected && !showArmory,
+                                selected = selected && !showArmory && !showPetGuild,
                                 onClick = {
                                     showArmory = false
+                                    showPetGuild = false
                                     selectedTab = tab
                                 },
                                 icon = {
@@ -385,6 +390,17 @@ private fun AuthenticatedSpellCircle(
                                     onUnequipSlot = viewModel::unequipSlot,
                                     onBack = { showArmory = false },
                                 )
+                            } else if (showPetGuild) {
+                                PetGuildScreen(
+                                    profile = profile,
+                                    isBusy = busy,
+                                    onUnlockGuild = viewModel::unlockPetGuild,
+                                    onAwardMinigameShards = viewModel::awardPetMinigameShards,
+                                    onBuyPet = viewModel::buyPet,
+                                    onEquipPet = viewModel::equipPet,
+                                    onUnequipPet = viewModel::unequipPet,
+                                    onBack = { showPetGuild = false },
+                                )
                             } else {
                                 when (selectedTab) {
                                     MainTab.CITADEL -> CitadelHomeScreen(
@@ -395,6 +411,7 @@ private fun AuthenticatedSpellCircle(
                                         onGoToFriends = { selectedTab = MainTab.FRIENDS },
                                         onGoToDeck = { selectedTab = MainTab.DECK },
                                         onGoToArmory = { showArmory = true },
+                                        onGoToPetGuild = { showPetGuild = true },
                                         onUpdateIdentity = viewModel::updateWizardIdentity,
                                         onSignOut = { signOutUser() },
                                     )
@@ -424,6 +441,7 @@ private fun AuthenticatedSpellCircle(
                                         onUpgradeCard = viewModel::upgradeCardRank,
                                         onCraftPerk = viewModel::craftCardPerk,
                                         onOpenArmory = { showArmory = true },
+                                        onOpenPetGuild = { showPetGuild = true },
                                     )
                                 }
                             }

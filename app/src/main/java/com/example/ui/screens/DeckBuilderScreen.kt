@@ -29,6 +29,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Diamond
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Storefront
@@ -65,11 +68,14 @@ import com.example.game.CardPerk
 import com.example.game.CardUpgrade
 import com.example.game.SpellCard
 import com.example.game.SpellCatalog
+import com.example.game.SpellCategory
 import com.example.game.SpellSchool
 import com.example.game.WizardProfile
 import com.example.ui.components.ShardBalancePill
+import com.example.ui.components.SpellDetailDialog
 import com.example.ui.components.spellSchoolIcon
 import com.example.ui.theme.ArcaneOutline
+import com.example.ui.theme.AstralCyan
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.ElevatedPlum
 import com.example.ui.theme.HealGreen
@@ -77,6 +83,21 @@ import com.example.ui.theme.MistLavender
 import com.example.ui.theme.ObsidianNight
 import com.example.ui.theme.StarlightWhite
 import com.example.ui.theme.TwilightSurface
+
+private enum class DeckSortMode(val label: String) {
+    DEFAULT("Default"),
+    PIP_ASC("Pip ↑"),
+    POWER_DESC("Power ↓"),
+    ACC_DESC("Acc ↓"),
+    NAME("Name"),
+}
+
+private enum class DeckMetaFilter(val label: String) {
+    ALL("All"),
+    IN_DECK("In Deck"),
+    UPGRADED("Upgraded"),
+    MASTERY_R2("Mastery R2+"),
+}
 
 @Composable
 fun DeckBuilderScreen(
@@ -86,26 +107,81 @@ fun DeckBuilderScreen(
     onUpgradeCard: (String) -> Unit,
     onCraftPerk: (String, CardPerk) -> Unit,
     onOpenArmory: () -> Unit,
+    onOpenPetGuild: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var draftIds by remember(profile.deckCardIds) { mutableStateOf(profile.deckCardIds) }
     var filterSchool by remember { mutableStateOf<SpellSchool?>(null) }
     var aoeOnly by remember { mutableStateOf(false) }
+    var showAdvancedFilters by remember { mutableStateOf(false) }
+    var pipFilter by remember { mutableStateOf<Int?>(null) } // null=All, 5 means 5+
+    var minAccuracy by remember { mutableStateOf<Int?>(null) }
+    var categoryFilter by remember { mutableStateOf<SpellCategory?>(null) }
+    var metaFilter by remember { mutableStateOf(DeckMetaFilter.ALL) }
+    var sortMode by remember { mutableStateOf(DeckSortMode.DEFAULT) }
     var showReactionGuide by remember { mutableStateOf(false) }
     var forgeSpellId by remember { mutableStateOf<String?>(null) }
+    var inspectedSpell by remember { mutableStateOf<SpellCard?>(null) }
 
     LaunchedEffect(profile.userId) {
         draftIds = profile.deckCardIds
     }
 
     val upgradesMap = profile.parsedUpgrades
+    val masteryRanks = profile.schoolMasteryRanks
     val countById = remember(draftIds) { draftIds.groupingBy { it }.eachCount() }
-    val filteredSpells = remember(filterSchool, aoeOnly, upgradesMap) {
-        SpellCatalog.allSpells
-            .filter { card ->
-                (filterSchool == null || card.school == filterSchool) && (!aoeOnly || card.isAoe)
-            }
+    val activeFilterCount = listOfNotNull(
+        filterSchool,
+        if (aoeOnly) 1 else null,
+        pipFilter,
+        minAccuracy,
+        categoryFilter,
+        if (metaFilter != DeckMetaFilter.ALL) 1 else null,
+        if (sortMode != DeckSortMode.DEFAULT) 1 else null,
+    ).size
+
+    val filteredSpells = remember(
+        filterSchool,
+        aoeOnly,
+        pipFilter,
+        minAccuracy,
+        categoryFilter,
+        metaFilter,
+        sortMode,
+        upgradesMap,
+        masteryRanks,
+        countById,
+    ) {
+        val base = SpellCatalog.allSpells
             .map { CardUpgrade.applyTo(it, upgradesMap[it.id]) }
+            .filter { card ->
+                val matchSchool = filterSchool == null || card.school == filterSchool
+                val matchAoe = !aoeOnly || card.isAoe
+                val matchPip = when (val p = pipFilter) {
+                    null -> true
+                    5 -> card.pipCost >= 5
+                    else -> card.pipCost == p
+                }
+                val matchAcc = minAccuracy == null || card.accuracy >= minAccuracy!!
+                val matchCat = categoryFilter == null || card.category == categoryFilter
+                val matchMeta = when (metaFilter) {
+                    DeckMetaFilter.ALL -> true
+                    DeckMetaFilter.IN_DECK -> (countById[card.id] ?: 0) > 0
+                    DeckMetaFilter.UPGRADED -> card.upgradeRank > 0 || card.perk != CardPerk.NONE
+                    DeckMetaFilter.MASTERY_R2 -> {
+                        val s = card.school.toSchool()
+                        (masteryRanks[s] ?: 0) >= 2
+                    }
+                }
+                matchSchool && matchAoe && matchPip && matchAcc && matchCat && matchMeta
+            }
+        when (sortMode) {
+            DeckSortMode.DEFAULT -> base
+            DeckSortMode.PIP_ASC -> base.sortedWith(compareBy({ it.pipCost }, { it.name }))
+            DeckSortMode.POWER_DESC -> base.sortedWith(compareByDescending<SpellCard> { it.power }.thenBy { it.pipCost })
+            DeckSortMode.ACC_DESC -> base.sortedWith(compareByDescending<SpellCard> { it.accuracy }.thenByDescending { it.power })
+            DeckSortMode.NAME -> base.sortedBy { it.name }
+        }
     }
     val isValidSize = draftIds.size in SpellCatalog.MIN_DECK_SIZE..SpellCatalog.MAX_DECK_SIZE
     val hasChanges = draftIds != profile.deckCardIds
@@ -211,38 +287,68 @@ fun DeckBuilderScreen(
                 }
 
                 val gearCards = remember(profile) { profile.gearGrantedSpells() }
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = TwilightSurface,
-                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.5f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenArmory)
-                        .testTag("deck_open_armory_button"),
+                val petCardCount = remember(profile) { profile.petGrantedSpells().size }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = TwilightSurface,
+                        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(onClick = onOpenArmory)
+                            .testTag("deck_open_armory_button"),
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Storefront,
-                            contentDescription = "Open Shop & Armory",
-                            tint = BurnishedGold,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = if (gearCards.isEmpty()) {
-                                "Gear, Staffs, Wands & Tomes — Visit Shop"
-                            } else {
-                                "+${gearCards.size} Gear Spell(s) auto-added in duels • Open Armory"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = BurnishedGold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Storefront,
+                                contentDescription = "Open Shop & Armory",
+                                tint = BurnishedGold,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = if (gearCards.isEmpty()) "Armory" else "Armory (+${gearCards.size})",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = BurnishedGold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = TwilightSurface,
+                        border = BorderStroke(1.dp, AstralCyan.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(onClick = onOpenPetGuild)
+                            .testTag("deck_open_pet_guild_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Pets,
+                                contentDescription = "Open Pet Guild",
+                                tint = AstralCyan,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = if (petCardCount > 0) "Pet Guild (+$petCardCount)" else "Pet Guild",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = AstralCyan,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
 
@@ -321,6 +427,139 @@ fun DeckBuilderScreen(
                         )
                     }
                 }
+
+                // Advanced Filters Bar (Pip Cost, Accuracy, Category, Mastery, Sort)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (showAdvancedFilters || activeFilterCount > 0) AstralCyan.copy(alpha = 0.18f) else TwilightSurface,
+                        border = BorderStroke(1.dp, if (showAdvancedFilters || activeFilterCount > 0) AstralCyan else ArcaneOutline),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clickable { showAdvancedFilters = !showAdvancedFilters }
+                            .testTag("toggle_advanced_filters"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.FilterList,
+                                contentDescription = "Advanced Filters",
+                                tint = AstralCyan,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = if (activeFilterCount > 0) "Filters ($activeFilterCount)" else "More Filters",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = AstralCyan,
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "${filteredSpells.size} / ${SpellCatalog.allSpells.size}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MistLavender,
+                        )
+                        if (activeFilterCount > 0) {
+                            TextButton(
+                                onClick = {
+                                    filterSchool = null
+                                    aoeOnly = false
+                                    pipFilter = null
+                                    minAccuracy = null
+                                    categoryFilter = null
+                                    metaFilter = DeckMetaFilter.ALL
+                                    sortMode = DeckSortMode.DEFAULT
+                                },
+                                modifier = Modifier.testTag("clear_deck_filters"),
+                            ) {
+                                Text("Clear", color = BurnishedGold)
+                            }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = showAdvancedFilters) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = TwilightSurface,
+                        border = BorderStroke(1.dp, ArcaneOutline),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text("Pip Cost", style = MaterialTheme.typography.labelSmall, color = BurnishedGold)
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                listOf(null to "Any", 0 to "0", 1 to "1", 2 to "2", 3 to "3", 4 to "4", 5 to "5+").forEach { (p, label) ->
+                                    CompactFilterChip(label, pipFilter == p, BurnishedGold) { pipFilter = p }
+                                }
+                            }
+                            Text("Minimum Accuracy", style = MaterialTheme.typography.labelSmall, color = HealGreen)
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                listOf(null to "Any", 70 to "70%+", 80 to "80%+", 90 to "90%+", 100 to "100%").forEach { (a, label) ->
+                                    CompactFilterChip(label, minAccuracy == a, HealGreen) { minAccuracy = a }
+                                }
+                            }
+                            Text("Category", style = MaterialTheme.typography.labelSmall, color = AstralCyan)
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                CompactFilterChip("Any", categoryFilter == null, AstralCyan) { categoryFilter = null }
+                                listOf(
+                                    SpellCategory.ATTACK to "Attack",
+                                    SpellCategory.ATTACK_DOT to "DoT",
+                                    SpellCategory.PIERCE_ATTACK to "Pierce",
+                                    SpellCategory.DRAIN to "Drain",
+                                    SpellCategory.HEAL to "Heal",
+                                    SpellCategory.BLADE to "Blade",
+                                    SpellCategory.TRAP to "Trap",
+                                    SpellCategory.SHIELD to "Shield",
+                                ).forEach { (cat, label) ->
+                                    CompactFilterChip(label, categoryFilter == cat, AstralCyan) {
+                                        categoryFilter = if (categoryFilter == cat) null else cat
+                                    }
+                                }
+                            }
+                            Text("Mastery & Deck", style = MaterialTheme.typography.labelSmall, color = MistLavender)
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                DeckMetaFilter.entries.forEach { m ->
+                                    CompactFilterChip(m.label, metaFilter == m, BurnishedGold) { metaFilter = m }
+                                }
+                            }
+                            Text("Sort By", style = MaterialTheme.typography.labelSmall, color = MistLavender)
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                DeckSortMode.entries.forEach { s ->
+                                    CompactFilterChip(s.label, sortMode == s, AstralCyan) { sortMode = s }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             LazyColumn(
@@ -335,6 +574,7 @@ fun DeckBuilderScreen(
                         copies = copies,
                         canAdd = copies < SpellCatalog.MAX_COPIES_PER_CARD && draftIds.size < SpellCatalog.MAX_DECK_SIZE,
                         canRemove = copies > 0,
+                        onInspect = { inspectedSpell = spell },
                         onOpenForge = { forgeSpellId = spell.id },
                         onAdd = { draftIds = draftIds + spell.id },
                         onRemove = {
@@ -345,6 +585,16 @@ fun DeckBuilderScreen(
                 }
             }
         }
+    }
+
+    inspectedSpell?.let { spell ->
+        SpellDetailDialog(
+            spell = spell,
+            playerSchool = profile.parsedSchool,
+            masteryState = profile.masteryStateFor(spell.school.toSchool()),
+            upgrade = upgradesMap[spell.id],
+            onDismiss = { inspectedSpell = null },
+        )
     }
 
     val activeForgeBase = forgeSpellId?.let { SpellCatalog.findById(it) }
@@ -390,11 +640,42 @@ private fun SchoolFilterChip(
 }
 
 @Composable
+private fun CompactFilterChip(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = if (selected) accent.copy(alpha = 0.24f) else ObsidianNight,
+        border = BorderStroke(1.dp, if (selected) accent else ArcaneOutline.copy(alpha = 0.7f)),
+        modifier = Modifier
+            .height(48.dp)
+            .clickable(onClick = onClick),
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selected) accent else MistLavender,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
 private fun DeckSpellRow(
     spell: SpellCard,
     copies: Int,
     canAdd: Boolean,
     canRemove: Boolean,
+    onInspect: () -> Unit,
     onOpenForge: () -> Unit,
     onAdd: () -> Unit,
     onRemove: () -> Unit,
@@ -410,7 +691,9 @@ private fun DeckSpellRow(
                 else -> ArcaneOutline.copy(alpha = 0.6f)
             },
         ),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onInspect),
     ) {
         Row(
             modifier = Modifier

@@ -503,7 +503,10 @@ object SpellCatalog {
     private val spellById = allSpells.associateBy { it.id }
 
     fun findById(id: String): SpellCard? =
-        spellById[id] ?: ItemSpellCatalog.findById(id) ?: legacyCardMap[id]?.let { spellById[it] }
+        spellById[id]
+            ?: ItemSpellCatalog.findById(id)
+            ?: PetSpellCatalog.findById(id)
+            ?: legacyCardMap[id]?.let { spellById[it] }
 
     fun defaultDeckFor(school: School): List<String> = when (school) {
         School.PYROMANCY -> listOf(
